@@ -21,7 +21,7 @@
       touch-action: none; user-select: none;
     }
     .font-display { font-family: 'Outfit', 'Inter', sans-serif; }
-    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; background: #0f172a; }
     canvas { display: block; width: 100%; height: 100%; }
 
     .glass-panel {
@@ -39,7 +39,7 @@
     .glass-btn:hover { background: rgba(51, 65, 85, 0.96); border-color: rgba(56, 189, 248, 0.55); }
     .glass-btn:active { transform: scale(0.95); }
 
-    /* Analog Joystick */
+    /* Analog Joystick untuk HP */
     #joystick-zone {
       position: fixed; left: 16px; bottom: 20px; width: 132px; height: 132px;
       border-radius: 9999px;
@@ -147,7 +147,7 @@
       </div>
     </div>
 
-    <!-- Right: Weather, Camera, Sound, Analog, Reset -->
+    <!-- Right: Weather, Camera, Sound, Analog, Reset & Mini-map -->
     <div class="flex flex-col items-end gap-1.5 pointer-events-auto">
       <div class="flex flex-wrap justify-end gap-1.5">
         <button id="weather-btn" class="glass-btn px-2.5 py-1.5 rounded-xl text-[10px] sm:text-xs font-bold">☀️ Cerah</button>
@@ -157,7 +157,6 @@
         <button id="reset-btn" class="glass-btn px-2.5 py-1.5 rounded-xl text-[10px] sm:text-xs font-bold">↺ Reset</button>
       </div>
 
-      <!-- Mini-map -->
       <div class="glass-panel rounded-2xl p-1.5 border border-white/20 hidden sm:block">
         <canvas id="minimap-canvas" width="144" height="144" class="rounded-xl block bg-slate-900"></canvas>
         <div class="text-[9px] text-center text-slate-300 font-semibold mt-1">Peta Desa 3D • Utara ↑</div>
@@ -172,12 +171,22 @@
     </button>
   </div>
 
-  <!-- Speedometer & NOS Gauge -->
-  <div id="hud-speedo" class="fixed right-3 sm:right-5 bottom-40 sm:bottom-6 z-30 glass-panel rounded-2xl px-3.5 py-2.5 min-w-[138px] sm:min-w-[168px] pointer-events-none">
+  <!-- Speedometer, Gear, RPM & NOS Gauge -->
+  <div id="hud-speedo" class="fixed right-3 sm:right-5 bottom-40 sm:bottom-6 z-30 glass-panel rounded-2xl px-3.5 py-2.5 min-w-[146px] sm:min-w-[178px] pointer-events-none">
     <div class="flex items-baseline justify-between gap-2">
       <span id="speed-val" class="font-display font-black text-2xl sm:text-3xl text-white tabular-nums">0</span>
       <span class="text-[10px] font-bold text-slate-400">KM/H</span>
-      <span id="mode-badge" class="ml-auto px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-[9px] font-extrabold text-sky-300 uppercase">VEYRON</span>
+      <span id="gear-badge" class="ml-auto px-1.5 py-0.5 rounded-lg bg-slate-800 border border-white/20 text-[10px] font-black text-amber-300 tabular-nums">N</span>
+      <span id="mode-badge" class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-[9px] font-extrabold text-sky-300 uppercase">VEYRON</span>
+    </div>
+    <div class="mt-1.5">
+      <div class="flex justify-between text-[9px] font-bold text-slate-300 mb-0.5">
+        <span>RPM</span>
+        <span id="drift-badge" class="text-amber-300 opacity-0 transition-opacity duration-100">DRIFT</span>
+      </div>
+      <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden border border-white/10">
+        <div id="rpm-bar" class="h-full w-[18%] bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-[width] duration-75"></div>
+      </div>
     </div>
     <div class="mt-1.5">
       <div class="flex justify-between text-[9px] font-bold text-sky-300 mb-0.5">
@@ -212,7 +221,7 @@
     </button>
   </div>
 
-  <!-- Interactive Content Modal (Projects / Skills / About / Certificates) -->
+  <!-- Interactive Content Modal -->
   <div id="info-modal" class="fixed inset-0 z-[60] pointer-events-auto hidden items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-sm">
     <div class="glass-panel rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden border border-white/20">
       <div class="flex items-center justify-between px-5 py-4 border-b border-white/10 bg-slate-900/50">
@@ -234,386 +243,608 @@
       'use strict';
 
       // =========================================================================
-      // 1. SAFE DIAGNOSTIC HANDLER & HELPERS
+      // 1. DIAGNOSTICS, SAFE HELPERS & PORTFOLIO DATA
       // =========================================================================
-      if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
-        CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
-          const rad = Math.min(Array.isArray(r) ? r[0] : (r || 0), Math.abs(w) / 2, Math.abs(h) / 2);
-          this.moveTo(x + rad, y);
-          this.arcTo(x + w, y, x + w, y + h, rad);
-          this.arcTo(x + w, y + h, x, y + h, rad);
-          this.arcTo(x, y + h, x, y, rad);
-          this.arcTo(x, y, x + w, y, rad);
-          this.closePath();
-          return this;
-        };
+      const errorBanner = document.getElementById('error-banner');
+      const errorText = document.getElementById('error-text');
+      let errorShown = false;
+      function showFatalError(msg) {
+        if (!errorBanner || !errorText || errorShown) return;
+        errorShown = true;
+        errorBanner.classList.remove('hidden');
+        errorText.textContent = String(msg || 'Unknown render error');
       }
-
-      function showFatalError(err) {
-        const banner = document.getElementById('error-banner');
-        const txt = document.getElementById('error-text');
-        if (banner && txt) {
-          banner.classList.remove('hidden');
-          txt.textContent = String(err && err.stack ? err.stack : err);
-        }
-      }
-      window.addEventListener('error', (e) => showFatalError(e.error || e.message));
+      window.addEventListener('error', (ev) => {
+        showFatalError((ev.message || 'Unknown error') + (ev.lineno ? '\nBaris: ' + ev.lineno : ''));
+      });
+      window.addEventListener('unhandledrejection', (ev) => {
+        showFatalError(ev.reason ? (ev.reason.message || String(ev.reason)) : 'Unhandled promise rejection');
+      });
 
       let toastTimer = null;
       function showToast(msg) {
         const el = document.getElementById('toast');
         if (!el) return;
         el.textContent = msg;
-        el.style.opacity = '1';
+        el.classList.remove('opacity-0');
+        el.classList.add('opacity-100');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2200);
+        toastTimer = setTimeout(() => {
+          el.classList.remove('opacity-100');
+          el.classList.add('opacity-0');
+        }, 2600);
       }
 
+      // iFrame-safe clipboard copy
       function copyTextSafe(text, label) {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch (_) {}
-        document.body.removeChild(ta);
-        showToast(label + ' disalin!');
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          ta.style.top = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          ta.setSelectionRange(0, text.length);
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast(ok ? label + ' disalin: ' + text : label + ': ' + text);
+        } catch (_) {
+          showToast(label + ': ' + text);
+        }
+      }
+
+      function canvasRoundRect(ctx, x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
       }
 
       // =========================================================================
-      // 2. PORTFOLIO DATA
-      // =========================================================================
-      const PROJECTS = [
-        {
-          id: 'onet',
-          title: 'GAME ONET',
-          category: 'Mobile Puzzle Game',
-          color: '#ef4444',
-          hex: 0xef4444,
-          desc: 'Game puzzle mencocokkan ubin klasik bertempo cepat dengan sistem level bertingkat, efek kombo animasi, penyimpanan skor tertinggi, dan performa ringan di Android maupun web.',
-          stats: ['60 FPS', '50+ Level', 'Offline Ready'],
-          tech: ['Ionic', 'Angular', 'TypeScript', 'HTML5 Canvas'],
-          pos: { x: -16.5, z: -56 },
-          rotY: 0.36
-        },
-        {
-          id: 'bpbd',
-          title: 'SIAGA BPBD',
-          category: 'WebGIS & Kebencanaan',
-          color: '#0284c7',
-          hex: 0x0284c7,
-          desc: 'Sistem informasi kebencanaan berbasis peta interaktif Leaflet GIS untuk pemetaan titik rawan banjir, jalur evakuasi, posko darurat, serta pelaporan warga secara real-time.',
-          stats: ['GIS Live', 'Multi Layer', 'Responsive'],
-          tech: ['Leaflet GIS', 'PHP', 'MySQL', 'Tailwind CSS'],
-          pos: { x: -5.5, z: -58 },
-          rotY: 0.12
-        },
-        {
-          id: 'elektronik',
-          title: 'Elektronik Care',
-          category: 'Manajemen Servis',
-          color: '#10b981',
-          hex: 0x10b981,
-          desc: 'Aplikasi manajemen bengkel servis elektronik untuk mencatat tiket perbaikan, status pengerjaan teknisi, riwayat garansi pelanggan, dan laporan pendapatan harian.',
-          stats: ['Tracking Tiket', 'Struk Digital', 'Multi Teknisi'],
-          tech: ['PHP', 'MySQL', 'JavaScript', 'Bootstrap'],
-          pos: { x: 5.5, z: -58 },
-          rotY: -0.12
-        },
-        {
-          id: 'auriga',
-          title: 'AURIGA LEDGER',
-          category: 'Finance Dashboard',
-          color: '#f59e0b',
-          hex: 0xf59e0b,
-          desc: 'Dashboard pembukuan dan pencatatan arus kas dengan grafik analitik interaktif, kategorisasi pemasukan/pengeluaran, serta ekspor laporan keuangan bulanan.',
-          stats: ['Analitik Kas', 'Laporan PDF', 'Dark UI'],
-          tech: ['Angular', 'Chart.js', 'REST API', 'MySQL'],
-          pos: { x: 16.5, z: -56 },
-          rotY: -0.36
-        }
-      ];
-
-      const SKILLS = [
-        { name: 'Ionic & Angular', level: 92, color: '#38bdf8', desc: 'Aplikasi mobile hybrid & SPA responsif berbasis TypeScript.' },
-        { name: 'Three.js & WebGL', level: 86, color: '#a855f7', desc: 'Simulasi 3D interaktif, fisika ringan, shader & tekstur prosedural.' },
-        { name: 'PHP & MySQL', level: 90, color: '#10b981', desc: 'Backend REST API, database relasional & sistem informasi web.' },
-        { name: 'Leaflet GIS', level: 88, color: '#f97316', desc: 'Pemetaan geospasial, marker klaster, poligon rawan & navigasi.' }
-      ];
-
-      const CERTIFICATES = [
-        { title: 'Frontend & Mobile Development', issuer: 'Dicoding / Bootcamp', year: '2025' },
-        { title: 'WebGIS & Geospasial Interaktif', issuer: 'BPBD Training', year: '2025' },
-        { title: 'Fullstack PHP & MySQL Database', issuer: 'Akademi Teknologi', year: '2024' }
-      ];
-
-      // =========================================================================
-      // 3. PERMANENT BGS GRAFFITI ARTWORK & TEXTURE HELPERS
+      // 2. PERMANENT BGS GRAFFITI ARTWORK GENERATOR (DRAWN EVEN IF WEBGL FAILS)
       // =========================================================================
       function drawPermanentBGSArtwork(canvas) {
+        if (!canvas) return;
         const ctx = canvas.getContext('2d');
-        const w = canvas.width;
-        const h = canvas.height;
-        ctx.save();
+        if (!ctx) return;
+        const W = canvas.width;
+        const H = canvas.height;
+
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
+        ctx.fillRect(0, 0, W, H);
 
-        const s = Math.min(w / 1024, h / 680);
-        ctx.translate((w - 1024 * s) / 2, (h - 680 * s) / 2);
-        ctx.scale(s, s);
+        let seed = 2852026;
+        const rand = () => {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
 
-        // Ink splatters
-        const rng = (seed) => { let x = Math.sin(seed * 91.7) * 43758.5; return x - Math.floor(x); };
-        for (let i = 0; i < 95; i++) {
-          const sx = 120 + rng(i + 1) * 784;
-          const sy = 100 + rng(i + 37) * 480;
-          const sr = 4 + rng(i + 91) * 28;
-          ctx.fillStyle = i % 2 === 0 ? 'rgba(220, 38, 38, 0.85)' : 'rgba(15, 23, 42, 0.82)';
+        ctx.save();
+        const scale = Math.min(W / 1024, H / 680) * (W === H ? 1.06 : 1.0);
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-512, -340);
+
+        for (let i = 0; i < 85; i++) {
+          const sx = 120 + rand() * 784;
+          const sy = 105 + rand() * 440;
+          const sr = 4 + rand() * 26;
+          ctx.fillStyle = rand() > 0.42
+            ? 'rgba(215, 18, 22, ' + (0.55 + rand() * 0.42) + ')'
+            : 'rgba(14, 16, 20, ' + (0.55 + rand() * 0.42) + ')';
           ctx.beginPath();
           ctx.arc(sx, sy, sr, 0, Math.PI * 2);
           ctx.fill();
         }
-        // Paint drips
-        for (let i = 0; i < 24; i++) {
-          const dx = 190 + i * 28;
-          const dl = 45 + rng(i + 150) * 145;
-          ctx.fillStyle = i % 3 === 0 ? '#111827' : '#dc2626';
+
+        for (let i = 0; i < 150; i++) {
+          const angle = rand() * Math.PI * 2;
+          const dist = 120 + rand() * 340;
+          const sx = 512 + Math.cos(angle) * dist;
+          const sy = 315 + Math.sin(angle) * (dist * 0.56);
+          ctx.fillStyle = rand() > 0.45 ? 'rgba(220, 20, 26, 0.85)' : 'rgba(10, 12, 16, 0.85)';
           ctx.beginPath();
-          ctx.roundRect(dx, 420, 7 + (i % 3) * 3, dl, 5);
+          ctx.arc(sx, sy, 1.5 + rand() * 5.2, 0, Math.PI * 2);
           ctx.fill();
         }
 
-        // Wildstyle arrows
-        ctx.fillStyle = '#dc2626';
-        ctx.beginPath(); ctx.moveTo(65, 340); ctx.lineTo(190, 275); ctx.lineTo(175, 405); ctx.closePath(); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(960, 260); ctx.lineTo(825, 210); ctx.lineTo(845, 355); ctx.closePath(); ctx.fill();
-
-        // Bold 3D graffiti BGS lettering
-        ctx.font = '900 italic 310px "Outfit", Impact, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.lineJoin = 'round';
-
-        // 3D black shadow extrusion
-        ctx.fillStyle = '#09090b';
-        for (let d = 24; d >= 4; d -= 4) {
-          ctx.fillText('BGS', 512 + d * 0.7, 342 + d * 0.9);
+        for (let i = 0; i < 34; i++) {
+          const dx = 185 + i * 20 + (rand() - 0.5) * 12;
+          const topY = 365 + rand() * 65;
+          const dripLen = 28 + rand() * 145;
+          const dw = 3 + rand() * 7;
+          ctx.fillStyle = rand() > 0.35 ? '#d9141a' : '#0b0d11';
+          ctx.fillRect(dx - dw / 2, topY, dw, dripLen);
+          ctx.beginPath();
+          ctx.arc(dx, topY + dripLen, dw * 0.78, 0, Math.PI * 2);
+          ctx.fill();
         }
-        // Red outer stroke
-        ctx.lineWidth = 42;
-        ctx.strokeStyle = '#dc2626';
-        ctx.strokeText('BGS', 512, 342);
-        // Black inner stroke
-        ctx.lineWidth = 22;
-        ctx.strokeStyle = '#09090b';
-        ctx.strokeText('BGS', 512, 342);
 
-        // Metallic black-to-red gradient fill
-        const g = ctx.createLinearGradient(0, 190, 0, 470);
-        g.addColorStop(0, '#334155');
-        g.addColorStop(0.45, '#09090b');
-        g.addColorStop(0.55, '#ef4444');
-        g.addColorStop(1, '#991b1b');
-        ctx.fillStyle = g;
-        ctx.fillText('BGS', 512, 342);
+        // Wildstyle red arrows left & right
+        ctx.fillStyle = '#e0161e';
+        ctx.beginPath();
+        ctx.moveTo(46, 305); ctx.lineTo(188, 240); ctx.lineTo(195, 290);
+        ctx.lineTo(155, 310); ctx.lineTo(205, 355); ctx.lineTo(118, 355);
+        ctx.closePath();
+        ctx.fill();
 
-        // Glossy top highlight
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = 'rgba(255,255,255,0.62)';
-        ctx.strokeText('BGS', 506, 336);
+        ctx.beginPath();
+        ctx.moveTo(976, 175); ctx.lineTo(815, 250); ctx.lineTo(810, 315);
+        ctx.lineTo(855, 302); ctx.lineTo(812, 398); ctx.lineTo(905, 312);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#11151b';
+        ctx.strokeStyle = '#e0161e';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(82, 326); ctx.lineTo(190, 290); ctx.lineTo(182, 344); ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const letterGrad = ctx.createLinearGradient(0, 145, 0, 480);
+        letterGrad.addColorStop(0.00, '#2c323b');
+        letterGrad.addColorStop(0.42, '#0e1116');
+        letterGrad.addColorStop(0.54, '#b90f17');
+        letterGrad.addColorStop(0.76, '#ef1b23');
+        letterGrad.addColorStop(1.00, '#6e060b');
+
+        function drawWildstyleText(txt, tx, ty, rot) {
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.rotate(rot);
+          ctx.transform(1, -0.05, -0.22, 1, 0, 0);
+          ctx.font = '900 315px "Outfit", "Arial Black", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineJoin = 'round';
+
+          for (let d = 22; d >= 1; d -= 2) {
+            ctx.fillStyle = d > 12 ? '#080a0d' : '#181c22';
+            ctx.strokeStyle = '#080a0d';
+            ctx.lineWidth = 24;
+            ctx.strokeText(txt, -d * 0.7, d * 1.15);
+            ctx.fillText(txt, -d * 0.7, d * 1.15);
+          }
+
+          ctx.strokeStyle = '#e1171f';
+          ctx.lineWidth = 26;
+          ctx.strokeText(txt, 0, 0);
+
+          ctx.strokeStyle = '#0b0e13';
+          ctx.lineWidth = 14;
+          ctx.strokeText(txt, 0, 0);
+
+          ctx.fillStyle = letterGrad;
+          ctx.fillText(txt, 0, 0);
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-190, -170, 380, 145);
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+          ctx.lineWidth = 6;
+          ctx.strokeText(txt, 4, 4);
+          ctx.restore();
+
+          ctx.restore();
+        }
+
+        drawWildstyleText('B', 268, 315, -0.06);
+        drawWildstyleText('S', 748, 308, -0.04);
+        drawWildstyleText('G', 508, 302, -0.09);
+
+        for (let i = 0; i < 120; i++) {
+          ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.28)';
+          ctx.beginPath();
+          ctx.arc(170 + rand() * 680, 195 + rand() * 225, 1 + rand() * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
 
-      const bgsMasterCanvas = document.createElement('canvas');
-      bgsMasterCanvas.width = 512;
-      bgsMasterCanvas.height = 340;
-      drawPermanentBGSArtwork(bgsMasterCanvas);
-
       function renderAvatarCanvases() {
-        ['welcome-bgs-canvas', 'hud-bgs-canvas'].forEach((id) => {
-          const el = document.getElementById(id);
-          if (el) drawPermanentBGSArtwork(el);
-        });
+        drawPermanentBGSArtwork(document.getElementById('welcome-bgs-canvas'));
+        drawPermanentBGSArtwork(document.getElementById('hud-bgs-canvas'));
       }
       renderAvatarCanvases();
 
-      function createSignTexture(title, subtitle, bgHex = '#0f172a', accentHex = '#38bdf8') {
-        const c = document.createElement('canvas');
-        c.width = 768;
-        c.height = 192;
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = bgHex;
-        ctx.fillRect(0, 0, c.width, c.height);
-        ctx.strokeStyle = accentHex;
-        ctx.lineWidth = 10;
-        ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
-
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        let fs = 64;
-        ctx.font = `900 ${fs}px "Outfit", sans-serif`;
-        while (ctx.measureText(title).width > c.width - 68 && fs > 28) {
-          fs -= 3;
-          ctx.font = `900 ${fs}px "Outfit", sans-serif`;
-        }
-        ctx.fillText(title, c.width / 2, subtitle ? 76 : 98);
-
-        if (subtitle) {
-          ctx.fillStyle = accentHex;
-          let sfs = 30;
-          ctx.font = `700 ${sfs}px "Inter", sans-serif`;
-          while (ctx.measureText(subtitle).width > c.width - 68 && sfs > 16) {
-            sfs -= 2;
-            ctx.font = `700 ${sfs}px "Inter", sans-serif`;
-          }
-          ctx.fillText(subtitle, c.width / 2, 138);
-        }
-        const tex = new THREE.CanvasTexture(c);
-        tex.encoding = THREE.sRGBEncoding;
-        tex.anisotropy = 4;
-        return tex;
+      // Guard if Three.js CDN failed to load
+      if (typeof THREE === 'undefined') {
+        showFatalError('Library Three.js gagal dimuat. Pastikan koneksi internet aktif lalu muat ulang halaman.');
+        return;
       }
 
-      function drawProjectPreview(c, proj) {
-        const ctx = c.getContext('2d');
-        const gr = ctx.createLinearGradient(0, 0, 640, 400);
-        gr.addColorStop(0, '#0f172a');
-        gr.addColorStop(1, '#1e293b');
-        ctx.fillStyle = gr;
-        ctx.fillRect(0, 0, 640, 400);
-        ctx.fillStyle = proj.color;
-        ctx.fillRect(0, 0, 640, 76);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '900 34px "Outfit", sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(proj.title, 28, 50);
+      const PROJECTS = [
+        {
+          id: 'game-onet',
+          title: 'GAME ONET',
+          category: 'Web & Mobile Puzzle Game',
+          color: '#38bdf8',
+          hex: 0x38bdf8,
+          pos: { x: -13.5, z: -52.5 },
+          rotY: 0.95,
+          desc: 'Game puzzle pencocokan pasangan ikon klasik dengan logika jalur maksimal dua belokan, efek combo dinamis, timer level, dan kontrol sentuh responsif untuk HP.',
+          tech: ['JavaScript', 'HTML5 Canvas', 'Tailwind CSS', 'Web Audio'],
+          stats: ['60 FPS Gameplay', 'Multi Level', 'Mobile Ready']
+        },
+        {
+          id: 'siaga-bpbd',
+          title: 'SIAGA BPBD',
+          category: 'WebGIS Tanggap Bencana',
+          color: '#f97316',
+          hex: 0xf97316,
+          pos: { x: -10.5, z: -63.8 },
+          rotY: 0.50,
+          desc: 'Platform WebGIS pemantauan potensi bencana dan titik evakuasi berbasis peta interaktif Leaflet dengan filter status darurat, laporan lapangan, dan informasi real-time.',
+          tech: ['Leaflet GIS', 'PHP', 'MySQL', 'Bootstrap / Tailwind'],
+          stats: ['Peta Real-Time', 'Titik Evakuasi', 'Multi Peran']
+        },
+        {
+          id: 'elektronik-care',
+          title: 'Elektronik Care',
+          category: 'Manajemen Servis Elektronik',
+          color: '#22c55e',
+          hex: 0x22c55e,
+          pos: { x: 0.8, z: -66.0 },
+          rotY: 0.0,
+          desc: 'Aplikasi manajemen bengkel & layanan perbaikan perangkat elektronik lengkap dengan pelacakan tiket servis, diagnosa teknisi, estimasi biaya, dan notifikasi status.',
+          tech: ['Ionic & Angular', 'REST API', 'MySQL', 'TypeScript'],
+          stats: ['Tracking Tiket', 'Status Otomatis', 'Dashboard Admin']
+        },
+        {
+          id: 'auriga-ledger',
+          title: 'AURIGA Ledger',
+          category: 'Fintech & Pencatatan Keuangan',
+          color: '#a855f7',
+          hex: 0xa855f7,
+          pos: { x: 10.5, z: -59.5 },
+          rotY: -0.68,
+          desc: 'Sistem pencatatan keuangan dan arus kas modern untuk UMKM dengan ringkasan laba rugi otomatis, grafik analitik bulanan, serta ekspor laporan yang rapi.',
+          tech: ['Angular', 'PHP', 'MySQL', 'Chart Visualization'],
+          stats: ['Arus Kas Live', 'Laporan Rapi', 'Multi Dompet']
+        }
+      ];
 
-        if (proj.id === 'onet') {
-          const colors = ['#ef4444', '#f59e0b', '#10b981', '#38bdf8', '#a855f7'];
-          for (let r = 0; r < 3; r++) {
-            for (let col = 0; col < 5; col++) {
-              ctx.fillStyle = colors[(r * 3 + col) % colors.length];
-              ctx.beginPath();
-              ctx.roundRect(42 + col * 112, 108 + r * 80, 96, 66, 12);
-              ctx.fill();
-              ctx.fillStyle = 'rgba(255,255,255,0.88)';
-              ctx.font = '700 26px sans-serif';
-              ctx.textAlign = 'center';
-              ctx.fillText(['★', '◆', '●', '▲', '♥'][(r + col) % 5], 90 + col * 112, 150 + r * 80);
+      const SKILLS = [
+        { name: 'Ionic & Angular', color: '#38bdf8', level: 90, desc: 'Pengembangan aplikasi mobile hybrid & web SPA modular dengan TypeScript dan arsitektur komponen rapi.' },
+        { name: 'Three.js & WebGL', color: '#a855f7', level: 86, desc: 'Pembuatan dunia 3D interaktif, simulasi kendaraan, shader/material PBR, serta optimasi performa mobile.' },
+        { name: 'PHP & MySQL', color: '#f97316', level: 88, desc: 'Perancangan backend REST API, skema database relasional, autentikasi, serta pengolahan data transaksi.' },
+        { name: 'Leaflet GIS', color: '#22c55e', level: 84, desc: 'Integrasi peta geospasial interaktif, marker kustom, polygon zona rawan, dan pelacakan lokasi real-time.' }
+      ];
+
+      const CERTIFICATES = [
+        { title: 'Frontend & Mobile App Development (Ionic/Angular)', issuer: 'Dicoding / Kampus Merdeka', year: '2025' },
+        { title: 'Web Development & Database Engineering (PHP & MySQL)', issuer: 'BNSP / Sertifikasi Profesi', year: '2025' },
+        { title: 'Interactive 3D Graphics & Creative Coding (WebGL)', issuer: 'Workshop Creative Dev', year: '2026' },
+        { title: 'WebGIS Mapping & Spatial Analysis with Leaflet', issuer: 'BPBD Tech Collaboration', year: '2024' }
+      ];
+
+      // Master high-res BGS canvas reused on the 3D permanent monument
+      const bgsMasterCanvas = document.createElement('canvas');
+      bgsMasterCanvas.width = 1024;
+      bgsMasterCanvas.height = 680;
+      drawPermanentBGSArtwork(bgsMasterCanvas);
+
+      // =========================================================================
+      // 3. PROCEDURAL TEXTURES
+      // =========================================================================
+      function createOceanWaterTexture() {
+        const size = 512;
+        const c = document.createElement('canvas');
+        c.width = size; c.height = size;
+        const ctx = c.getContext('2d');
+
+        const baseGrad = ctx.createLinearGradient(0, 0, size, 0);
+        baseGrad.addColorStop(0.00, '#0269a8');
+        baseGrad.addColorStop(0.28, '#0284c7');
+        baseGrad.addColorStop(0.50, '#0ea5e9');
+        baseGrad.addColorStop(0.72, '#0284c7');
+        baseGrad.addColorStop(1.00, '#0269a8');
+        ctx.fillStyle = baseGrad;
+        ctx.fillRect(0, 0, size, size);
+
+        let seed = 918273;
+        const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+        const pts = [];
+        for (let i = 0; i < 42; i++) {
+          pts.push({ x: rand() * size, y: rand() * size, rx: 26 + rand() * 38, ry: 16 + rand() * 28, a: 0.14 + rand() * 0.22 });
+        }
+        for (const p of pts) {
+          for (let ox = -size; ox <= size; ox += size) {
+            for (let oy = -size; oy <= size; oy += size) {
+              const cx = p.x + ox, cy = p.y + oy;
+              if (cx < -100 || cx > size + 100 || cy < -100 || cy > size + 100) continue;
+              const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, p.rx);
+              g.addColorStop(0, 'rgba(186, 230, 253, ' + p.a + ')');
+              g.addColorStop(0.55, 'rgba(56, 189, 248, ' + (p.a * 0.45) + ')');
+              g.addColorStop(1, 'rgba(2, 132, 199, 0)');
+              ctx.fillStyle = g;
+              ctx.beginPath(); ctx.ellipse(cx, cy, p.rx, p.ry, 0.2, 0, Math.PI * 2); ctx.fill();
+
+              ctx.strokeStyle = 'rgba(240, 249, 255, ' + (0.28 + rand() * 0.18) + ')';
+              ctx.lineWidth = 2.4;
+              ctx.beginPath(); ctx.arc(cx, cy, p.rx * 0.72, 0.2, Math.PI - 0.2); ctx.stroke();
             }
           }
-        } else if (proj.id === 'bpbd') {
-          ctx.fillStyle = '#0c4a6e';
-          ctx.beginPath(); ctx.roundRect(30, 104, 380, 250, 16); ctx.fill();
-          ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4;
-          ctx.beginPath(); ctx.moveTo(50, 310); ctx.bezierCurveTo(150, 180, 250, 290, 380, 150); ctx.stroke();
-          [[130, 220, '#ef4444'], [260, 260, '#f59e0b'], [330, 175, '#10b981']].forEach(([px, py, pc]) => {
-            ctx.fillStyle = pc; ctx.beginPath(); ctx.arc(px, py, 16, 0, Math.PI * 2); ctx.fill();
-          });
-          ctx.fillStyle = '#1e293b'; ctx.fillRect(430, 104, 180, 250);
-          ctx.fillStyle = '#38bdf8'; ctx.font = '700 22px sans-serif'; ctx.fillText('LIVE RADAR', 450, 148);
-          ctx.fillStyle = '#f87171'; ctx.font = '700 18px sans-serif'; ctx.fillText('● Siaga II', 450, 195);
-          ctx.fillStyle = '#4ade80'; ctx.fillText('● Jalur Aman', 450, 232);
-        } else if (proj.id === 'elektronik') {
-          ['SERVIS MASUK', 'PROSES CEK', 'SELESAI'].forEach((label, idx) => {
-            ctx.fillStyle = idx === 2 ? '#065f46' : '#334155';
-            ctx.beginPath(); ctx.roundRect(32 + idx * 198, 110, 182, 115, 14); ctx.fill();
-            ctx.fillStyle = '#e2e8f0'; ctx.font = '700 18px sans-serif'; ctx.fillText(label, 48 + idx * 198, 148);
-            ctx.fillStyle = idx === 2 ? '#34d399' : '#38bdf8'; ctx.font = '900 42px sans-serif'; ctx.fillText(['14', '8', '42'][idx], 48 + idx * 198, 200);
-          });
-          ctx.fillStyle = '#1e293b'; ctx.fillRect(32, 248, 576, 108);
-          ctx.fillStyle = '#94a3b8'; ctx.font = '600 20px sans-serif';
-          ctx.fillText('✓ TV LED Samsung — Selesai Diambil', 54, 290);
-          ctx.fillText('● Laptop Asus — Penggantian SSD', 54, 328);
-        } else {
-          const bars = [120, 190, 145, 220, 175, 245, 205];
-          bars.forEach((bh, i) => {
-            ctx.fillStyle = i % 2 === 0 ? '#f59e0b' : '#38bdf8';
-            ctx.beginPath(); ctx.roundRect(54 + i * 78, 340 - bh, 50, bh, 8); ctx.fill();
-          });
-          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.moveTo(36, 342); ctx.lineTo(604, 342); ctx.stroke();
-          ctx.fillStyle = '#fde68a'; ctx.font = '700 22px sans-serif'; ctx.fillText('Saldo Bersih +28.4%', 42, 118);
         }
-      }
-
-      function createProjectScreenTexture(proj) {
-        const c = document.createElement('canvas');
-        c.width = 640; c.height = 400;
-        drawProjectPreview(c, proj);
-        const tex = new THREE.CanvasTexture(c);
-        tex.encoding = THREE.sRGBEncoding;
-        tex.anisotropy = 4;
-        return tex;
-      }
-
-      function createOceanWaterTexture() {
-        const c = document.createElement('canvas');
-        c.width = 512; c.height = 512;
-        const ctx = c.getContext('2d');
-        const gr = ctx.createLinearGradient(0, 0, 512, 512);
-        gr.addColorStop(0, '#005b96');
-        gr.addColorStop(0.5, '#0077b6');
-        gr.addColorStop(1, '#023e8a');
-        ctx.fillStyle = gr;
-        ctx.fillRect(0, 0, 512, 512);
-
-        // Seamless flowing caustic ripples & subtle white sea foam streaks
-        for (let i = 0; i < 140; i++) {
-          const rx = (i * 73) % 512;
-          const ry = (i * 139) % 512;
-          const rw = 26 + (i % 6) * 14;
-          const rh = 6 + (i % 4) * 3;
-          ctx.strokeStyle = i % 3 === 0 ? 'rgba(224, 247, 255, 0.36)' : 'rgba(72, 202, 228, 0.28)';
-          ctx.lineWidth = 2.2;
+        for (let s = 0; s < 18; s++) {
+          const sx = (s / 18) * size + (rand() - 0.5) * 14;
+          const amp = 10 + rand() * 14;
+          const phase = rand() * Math.PI * 2;
+          ctx.strokeStyle = 'rgba(224, 242, 254, ' + (0.22 + rand() * 0.22) + ')';
+          ctx.lineWidth = 1.6 + rand() * 2.2;
           ctx.beginPath();
-          ctx.ellipse(rx, ry, rw, rh, (i % 5) * 0.12 - 0.25, 0, Math.PI * 2);
+          for (let y = 0; y <= size; y += 16) {
+            const x = sx + Math.sin((y / size) * Math.PI * 4 + phase) * amp;
+            if (y === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
           ctx.stroke();
         }
         const tex = new THREE.CanvasTexture(c);
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(3, 14);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      // Auto-fitting sign text so long titles never clip
+      function createSignTexture(title, subtitle, bg, accent) {
+        const c = document.createElement('canvas');
+        c.width = 640; c.height = 160;
+        const ctx = c.getContext('2d');
+
+        ctx.fillStyle = bg || '#0f172a';
+        canvasRoundRect(ctx, 4, 4, 632, 152, 26); ctx.fill();
+        ctx.strokeStyle = accent || '#38bdf8';
+        ctx.lineWidth = 8;
+        canvasRoundRect(ctx, 8, 8, 624, 144, 22); ctx.stroke();
+
+        const gloss = ctx.createLinearGradient(0, 10, 0, 82);
+        gloss.addColorStop(0, 'rgba(255,255,255,0.12)');
+        gloss.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gloss;
+        canvasRoundRect(ctx, 14, 14, 612, 68, 16); ctx.fill();
+
+        const safeTitle = String(title || '');
+        let titleSize = 54;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        while (titleSize > 18) {
+          ctx.font = '900 ' + titleSize + 'px "Outfit", "Inter", sans-serif';
+          if (ctx.measureText(safeTitle).width <= 572) break;
+          titleSize -= 2;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(safeTitle, 320, subtitle ? 64 : 82);
+
+        if (subtitle) {
+          const safeSub = String(subtitle);
+          let subSize = 24;
+          while (subSize > 12) {
+            ctx.font = '700 ' + subSize + 'px "Inter", sans-serif';
+            if (ctx.measureText(safeSub).width <= 572) break;
+            subSize -= 1;
+          }
+          ctx.fillStyle = accent || '#38bdf8';
+          ctx.fillText(safeSub, 320, 118);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      }
+
+      function drawProjectPreview(canvas, proj) {
+        if (!canvas || !proj) return;
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height;
+        const bg = ctx.createLinearGradient(0, 0, W, H);
+        bg.addColorStop(0, '#0f172a'); bg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, 0, W, 44);
+        ['#ef4444', '#f59e0b', '#22c55e'].forEach((dot, i) => {
+          ctx.fillStyle = dot; ctx.beginPath(); ctx.arc(24 + i * 20, 22, 6, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.fillStyle = '#cbd5e1'; ctx.font = '700 16px "Inter", sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText(proj.title + ' — ' + proj.category, 96, 27);
+
+        if (proj.id === 'game-onet') {
+          const colors = ['#38bdf8', '#f59e0b', '#f43f5e', '#22c55e', '#a855f7'];
+          const icons = ['★', '♥', '♦', '♣', '⚡'];
+          for (let r = 0; r < 4; r++) {
+            for (let col = 0; col < 7; col++) {
+              const x = 58 + col * 76, y = 78 + r * 66;
+              const idx = (r * 3 + col * 2) % colors.length;
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+              canvasRoundRect(ctx, x, y, 64, 54, 12); ctx.fill();
+              ctx.strokeStyle = colors[idx]; ctx.lineWidth = 3; ctx.stroke();
+              ctx.fillStyle = colors[idx]; ctx.font = '900 28px sans-serif'; ctx.textAlign = 'center';
+              ctx.fillText(icons[idx], x + 32, y + 36);
+            }
+          }
+          ctx.strokeStyle = '#fde047'; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.moveTo(166, 105); ctx.lineTo(166, 62); ctx.lineTo(394, 62); ctx.lineTo(394, 105); ctx.stroke();
+        } else if (proj.id === 'siaga-bpbd') {
+          ctx.fillStyle = '#0b2538'; canvasRoundRect(ctx, 28, 66, W - 56, H - 96, 18); ctx.fill();
+          ctx.strokeStyle = 'rgba(56,189,248,0.25)'; ctx.lineWidth = 1.5;
+          for (let gx = 60; gx < W - 40; gx += 48) { ctx.beginPath(); ctx.moveTo(gx, 66); ctx.lineTo(gx, H - 30); ctx.stroke(); }
+          for (let gy = 98; gy < H - 30; gy += 48) { ctx.beginPath(); ctx.moveTo(28, gy); ctx.lineTo(W - 28, gy); ctx.stroke(); }
+          ctx.strokeStyle = '#0ea5e9'; ctx.lineWidth = 16;
+          ctx.beginPath(); ctx.moveTo(80, 360); ctx.bezierCurveTo(220, 250, 320, 200, 560, 100); ctx.stroke();
+          [[240, 220, '#f97316', 54], [430, 165, '#ef4444', 42], [175, 145, '#22c55e', 38]].forEach(([px, py, col, rr]) => {
+            ctx.fillStyle = col + '33'; ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px, py, 10, 0, Math.PI * 2); ctx.fill();
+          });
+        } else if (proj.id === 'elektronik-care') {
+          [['Tiket Masuk', '42', '#38bdf8'], ['Proses Servis', '18', '#f59e0b'], ['Selesai', '96', '#22c55e']].forEach(([lbl, val, col], i) => {
+            const cx = 34 + i * 196;
+            ctx.fillStyle = 'rgba(30,41,59,0.95)'; canvasRoundRect(ctx, cx, 72, 180, 96, 16); ctx.fill();
+            ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke();
+            ctx.fillStyle = '#94a3b8'; ctx.font = '600 15px "Inter", sans-serif'; ctx.textAlign = 'left'; ctx.fillText(lbl, cx + 18, 106);
+            ctx.fillStyle = '#ffffff'; ctx.font = '900 38px "Outfit", sans-serif'; ctx.fillText(val, cx + 18, 148);
+          });
+          ['Laptop Gaming — Ganti Thermal Paste', 'Smart TV 43" — Kalibrasi Mainboard', 'Smartphone — Penggantian LCD'].forEach((row, i) => {
+            const ry = 196 + i * 58;
+            ctx.fillStyle = 'rgba(15,23,42,0.85)'; canvasRoundRect(ctx, 34, ry, W - 68, 46, 12); ctx.fill();
+            ctx.fillStyle = '#e2e8f0'; ctx.font = '600 16px "Inter", sans-serif'; ctx.fillText(row, 54, ry + 29);
+            ctx.fillStyle = i === 0 ? '#22c55e' : (i === 1 ? '#f59e0b' : '#38bdf8');
+            ctx.beginPath(); ctx.arc(W - 60, ry + 23, 8, 0, Math.PI * 2); ctx.fill();
+          });
+        } else {
+          ctx.fillStyle = 'rgba(168,85,247,0.18)'; canvasRoundRect(ctx, 34, 70, W - 68, 84, 16); ctx.fill();
+          ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.fillStyle = '#d8b4fe'; ctx.font = '600 16px "Inter", sans-serif'; ctx.textAlign = 'left'; ctx.fillText('Total Saldo Arus Kas', 56, 100);
+          ctx.fillStyle = '#ffffff'; ctx.font = '900 34px "Outfit", sans-serif'; ctx.fillText('Rp 128.450.000', 56, 138);
+          [0.45, 0.72, 0.58, 0.88, 0.66, 0.94, 0.78].forEach((b, i) => {
+            const bx = 56 + i * 78, bh = b * 155;
+            const bgBar = ctx.createLinearGradient(0, 350 - bh, 0, 350);
+            bgBar.addColorStop(0, '#c084fc'); bgBar.addColorStop(1, '#4f46e5');
+            ctx.fillStyle = bgBar; canvasRoundRect(ctx, bx, 350 - bh, 46, bh, 10); ctx.fill();
+          });
+        }
+        ctx.fillStyle = proj.color; ctx.fillRect(0, H - 8, W, 8);
+      }
+
+      function createProjectScreenTexture(proj) {
+        const c = document.createElement('canvas'); c.width = 640; c.height = 400;
+        drawProjectPreview(c, proj);
+        const tex = new THREE.CanvasTexture(c);
         tex.encoding = THREE.sRGBEncoding;
         return tex;
       }
 
       // =========================================================================
-      // 4. WEB AUDIO ENGINE
+      // 4. WEB AUDIO ENGINE (BUGATTI W16 QUAD-TURBO + NOS + TIRE SCREECH)
       // =========================================================================
       const sound = {
-        ctx: null, enabled: false, osc: null, gain: null,
-        toggle() {
-          if (!this.ctx) {
-            const AC = window.AudioContext || window.webkitAudioContext;
-            if (!AC) return false;
+        ctx: null, enabled: false,
+        oscLow: null, oscMid: null, subOsc: null, turboOsc: null,
+        engineFilter: null, masterGain: null, turboGain: null,
+        nosGain: null, nosFilter: null,
+        screechGain: null, screechFilter: null,
+        lastNos: false, lastPopTime: 0, lastThudTime: 0,
+        init() {
+          if (this.ctx) return true;
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return false;
+          try {
             this.ctx = new AC();
-            this.osc = this.ctx.createOscillator();
-            this.osc.type = 'sawtooth';
-            const f = this.ctx.createBiquadFilter();
-            f.type = 'lowpass'; f.frequency.value = 340;
-            this.gain = this.ctx.createGain();
-            this.gain.gain.value = 0;
-            this.osc.connect(f); f.connect(this.gain); this.gain.connect(this.ctx.destination);
-            this.osc.start();
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.value = 0;
+            this.masterGain.connect(this.ctx.destination);
+
+            this.engineFilter = this.ctx.createBiquadFilter();
+            this.engineFilter.type = 'lowpass';
+            this.engineFilter.frequency.value = 260;
+            this.engineFilter.Q.value = 2.6;
+            this.engineFilter.connect(this.masterGain);
+
+            this.oscLow = this.ctx.createOscillator(); this.oscLow.type = 'sawtooth'; this.oscLow.frequency.value = 46;
+            this.oscMid = this.ctx.createOscillator(); this.oscMid.type = 'triangle'; this.oscMid.frequency.value = 92;
+            this.subOsc = this.ctx.createOscillator(); this.subOsc.type = 'sine'; this.subOsc.frequency.value = 23;
+
+            const lowG = this.ctx.createGain(); lowG.gain.value = 0.42;
+            const midG = this.ctx.createGain(); midG.gain.value = 0.28;
+            const subG = this.ctx.createGain(); subG.gain.value = 0.35;
+            this.oscLow.connect(lowG); lowG.connect(this.engineFilter);
+            this.oscMid.connect(midG); midG.connect(this.engineFilter);
+            this.subOsc.connect(subG); subG.connect(this.engineFilter);
+
+            this.turboOsc = this.ctx.createOscillator(); this.turboOsc.type = 'sine'; this.turboOsc.frequency.value = 420;
+            this.turboGain = this.ctx.createGain(); this.turboGain.gain.value = 0;
+            this.turboOsc.connect(this.turboGain); this.turboGain.connect(this.masterGain);
+
+            const bufSize = this.ctx.sampleRate * 2;
+            const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+            const data = noiseBuf.getChannelData(0);
+            for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+
+            const noiseSrc = this.ctx.createBufferSource(); noiseSrc.buffer = noiseBuf; noiseSrc.loop = true;
+            this.nosFilter = this.ctx.createBiquadFilter(); this.nosFilter.type = 'bandpass'; this.nosFilter.frequency.value = 900; this.nosFilter.Q.value = 0.9;
+            this.nosGain = this.ctx.createGain(); this.nosGain.gain.value = 0;
+            noiseSrc.connect(this.nosFilter); this.nosFilter.connect(this.nosGain); this.nosGain.connect(this.masterGain);
+
+            const screechSrc = this.ctx.createBufferSource(); screechSrc.buffer = noiseBuf; screechSrc.loop = true;
+            this.screechFilter = this.ctx.createBiquadFilter(); this.screechFilter.type = 'bandpass'; this.screechFilter.frequency.value = 1850; this.screechFilter.Q.value = 9.0;
+            this.screechGain = this.ctx.createGain(); this.screechGain.gain.value = 0;
+            screechSrc.connect(this.screechFilter); this.screechFilter.connect(this.screechGain); this.screechGain.connect(this.masterGain);
+
+            this.oscLow.start(); this.oscMid.start(); this.subOsc.start(); this.turboOsc.start();
+            noiseSrc.start(); screechSrc.start();
+            return true;
+          } catch (_) {
+            return false;
           }
-          if (this.ctx.state === 'suspended') this.ctx.resume();
-          this.enabled = !this.enabled;
-          if (!this.enabled && this.gain) this.gain.gain.value = 0;
+        },
+        toggle(forceOn) {
+          if (!this.init()) return false;
+          if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+          this.enabled = typeof forceOn === 'boolean' ? forceOn : !this.enabled;
+          if (!this.enabled && this.masterGain) {
+            this.masterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+          }
           return this.enabled;
         },
-        updateEngine(speedRatio, isNos) {
-          if (!this.enabled || !this.osc || !this.gain) return;
+        playBackfire() {
+          if (!this.enabled || !this.ctx) return;
           const t = this.ctx.currentTime;
-          this.osc.frequency.setTargetAtTime(52 + speedRatio * 140 + (isNos ? 65 : 0), t, 0.05);
-          this.gain.gain.setTargetAtTime(0.025 + speedRatio * 0.035 + (isNos ? 0.025 : 0), t, 0.06);
+          if (t - this.lastPopTime < 0.18) return;
+          this.lastPopTime = t;
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = 'sawtooth'; o.frequency.setValueAtTime(145, t); o.frequency.exponentialRampToValueAtTime(34, t + 0.11);
+          g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+          o.connect(g); g.connect(this.masterGain); o.start(t); o.stop(t + 0.13);
+        },
+        playShiftPop() {
+          if (!this.enabled || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = 'triangle'; o.frequency.setValueAtTime(118, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.08);
+          g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+          o.connect(g); g.connect(this.masterGain); o.start(t); o.stop(t + 0.10);
+        },
+        playThud(intensity) {
+          if (!this.enabled || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          if (t - this.lastThudTime < 0.22) return;
+          this.lastThudTime = t;
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          const vol = Math.min(0.28, Math.max(0.05, intensity * 0.22));
+          o.type = 'sine'; o.frequency.setValueAtTime(98, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.14);
+          g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+          o.connect(g); g.connect(this.masterGain); o.start(t); o.stop(t + 0.17);
+        },
+        updateEngine(rpmRatio, speedRatio, isNos, inWater, driftRatio) {
+          if (!this.enabled || !this.oscLow || !this.masterGain) return;
+          const t = this.ctx.currentTime;
+          const r = Math.max(0.12, Math.min(1.25, rpmRatio));
+          const s = Math.max(0, Math.min(1.4, speedRatio));
+          const baseFreq = inWater ? (36 + s * 58) : (42 + r * 145 + s * 32 + (isNos ? 38 : 0));
+
+          this.oscLow.frequency.setTargetAtTime(baseFreq, t, 0.04);
+          this.oscMid.frequency.setTargetAtTime(baseFreq * 1.98, t, 0.04);
+          this.subOsc.frequency.setTargetAtTime(baseFreq * 0.5, t, 0.04);
+          this.engineFilter.frequency.setTargetAtTime(inWater ? (180 + s * 160) : (240 + r * 1200 + (isNos ? 750 : 0)), t, 0.05);
+          this.masterGain.gain.setTargetAtTime(inWater ? (0.09 + s * 0.06) : (0.10 + r * 0.12 + (isNos ? 0.07 : 0)), t, 0.05);
+          this.turboOsc.frequency.setTargetAtTime(480 + r * 1120 + (isNos ? 440 : 0), t, 0.06);
+          this.turboGain.gain.setTargetAtTime(inWater ? 0 : Math.max(0, r - 0.34) * 0.058 + (isNos ? 0.05 : 0), t, 0.06);
+          this.nosGain.gain.setTargetAtTime((isNos && !inWater) ? 0.24 : 0, t, 0.05);
+          this.nosFilter.frequency.setTargetAtTime(750 + s * 920, t, 0.06);
+          const dr = inWater ? 0 : Math.max(0, Math.min(1, driftRatio || 0));
+          this.screechGain.gain.setTargetAtTime(dr * 0.065, t, 0.04);
+          this.screechFilter.frequency.setTargetAtTime(1600 + s * 520, t, 0.05);
+          if (this.lastNos && !isNos && !inWater) this.playBackfire();
+          this.lastNos = isNos;
         },
         playChime() {
           if (!this.enabled || !this.ctx) return;
-          const o = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
           o.type = 'triangle'; o.frequency.setValueAtTime(523.25, this.ctx.currentTime);
           o.frequency.exponentialRampToValueAtTime(783.99, this.ctx.currentTime + 0.14);
           g.gain.setValueAtTime(0.08, this.ctx.currentTime);
@@ -624,41 +855,63 @@
       };
 
       // =========================================================================
-      // 5. THREE.JS SCENE, LIGHTING & COLLISION REGISTRIES
+      // 5. THREE.JS SCENE, SAFE RENDERER, LIGHTING & COLLISION REGISTRIES
       // =========================================================================
       const container = document.getElementById('canvas-container');
+      const getViewSize = () => ({
+        w: Math.max((container && container.clientWidth) || window.innerWidth || 800, 1),
+        h: Math.max((container && container.clientHeight) || window.innerHeight || 600, 1)
+      });
+      const initSize = getViewSize();
+
       const scene = new THREE.Scene();
       scene.background = new THREE.Color(0x87ceeb);
       scene.fog = new THREE.FogExp2(0x87ceeb, 0.0042);
 
-      const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.3, 420);
-      camera.position.set(0, 11, 20);
+      const camera = new THREE.PerspectiveCamera(56, initSize.w / initSize.h, 0.3, 420);
+      camera.position.set(0, 6.2, 18.5);
+      camera.lookAt(0, 1.3, 6);
 
-      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+      } catch (_) {
+        try {
+          renderer = new THREE.WebGLRenderer({ antialias: false });
+        } catch (err) {
+          showFatalError('WebGL tidak tersedia di perangkat/preview ini: ' + (err && err.message ? err.message : String(err)));
+          return;
+        }
+      }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setSize(initSize.w, initSize.h);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.outputEncoding = THREE.sRGBEncoding;
       container.appendChild(renderer.domElement);
 
-      const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e3a29, 0.85);
+      renderer.domElement.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        showFatalError('Konteks GPU/WebGL terputus. Silakan muat ulang halaman Preview.');
+      });
+
+      const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e3a29, 0.9);
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+      const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.32);
       sunLight.position.set(45, 72, 36);
       sunLight.castShadow = true;
-      sunLight.shadow.mapSize.set(2048, 2048);
+      sunLight.shadow.mapSize.set(1024, 1024);
       sunLight.shadow.camera.near = 10;
       sunLight.shadow.camera.far = 220;
-      const dSh = 75;
+      const dSh = 72;
       sunLight.shadow.camera.left = -dSh; sunLight.shadow.camera.right = dSh;
       sunLight.shadow.camera.top = dSh; sunLight.shadow.camera.bottom = -dSh;
-      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.bias = -0.0006;
       scene.add(sunLight);
       scene.add(sunLight.target);
 
-      // Registries
+      // Collision & interactive registries
       const staticOBBs = [];
       const staticCircles = [];
       const interactivePads = [];
@@ -672,7 +925,7 @@
         staticCircles.push({ x, z, r });
       }
 
-      // River & Bridge Constants
+      // World geometry constants
       const WATER_Y = 0.05;
       const BRIDGE_Y = 4.6;
       const BRIDGE_X1 = 16;
@@ -681,12 +934,16 @@
       const BRIDGE_HALF_W = 3.8;
       const SKILL_ARENA = { cx: -50, cz: -36, r: 13 };
       const LAGOON = { cx: 42, cz: -52, r: 18 };
+      const RING_R = 76;
+      const RING_HALF_W = 10.2;
 
       function getRiverCenterX(z) {
         return 30 + Math.sin(z * 0.045) * 6.5;
       }
       function isInsideWater(x, z) {
         if (Math.hypot(x - LAGOON.cx, z - LAGOON.cz) < LAGOON.r - 1.2) return true;
+        const r = Math.hypot(x, z);
+        if (Math.abs(r - RING_R) < RING_HALF_W - 0.8) return true;
         return Math.abs(x - getRiverCenterX(z)) < 9.2 && z > -74 && z < 76;
       }
       function getBridgeDeckY(x, z) {
@@ -702,10 +959,66 @@
       }
 
       // =========================================================================
-      // 6. GROUND, ROADS, OCEAN-BLUE RIVER & LAGOON
+      // 6. GROUND, ROADS, OCEAN-BLUE RIVER, LAGOON & WEATHER PARTICLES
       // =========================================================================
-      const groundMat = new THREE.MeshStandardMaterial({ color: 0x164e2e, roughness: 0.96 });
-      const ground = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), groundMat);
+      function createHDGroundTexture() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#144528'; ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 900; i++) {
+          ctx.fillStyle = Math.random() > 0.5 ? 'rgba(34, 120, 62, 0.35)' : 'rgba(10, 46, 26, 0.4)';
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 6);
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(28, 28); t.encoding = THREE.sRGBEncoding;
+        return t;
+      }
+
+      // Procedural HD Height / Bump Map for realistic terrain & asphalt depth
+      function createHDBumpTexture(repeatX, repeatY, contrast) {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 2400; i++) {
+          const v = Math.max(0, Math.min(255, 128 + Math.floor((Math.random() - 0.5) * contrast)));
+          ctx.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+          const sz = 1 + Math.floor(Math.random() * 3);
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, sz, sz);
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(repeatX, repeatY);
+        return t;
+      }
+
+      function createHDAsphaltTexture() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#1f2937'; ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 1600; i++) {
+          const v = 25 + Math.floor(Math.random() * 35);
+          ctx.fillStyle = 'rgba(' + v + ',' + (v + 5) + ',' + (v + 12) + ',0.45)';
+          ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+        }
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.75)';
+        ctx.fillRect(124, 16, 8, 92);
+        ctx.fillRect(124, 148, 8, 92);
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+        t.encoding = THREE.sRGBEncoding;
+        return t;
+      }
+
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(340, 340),
+        new THREE.MeshStandardMaterial({
+          map: createHDGroundTexture(),
+          bumpMap: createHDBumpTexture(28, 28, 110),
+          bumpScale: 0.14,
+          color: 0xffffff, roughness: 0.94, metalness: 0.02
+        })
+      );
       ground.rotation.x = -Math.PI / 2;
       ground.position.y = -0.1;
       ground.receiveShadow = true;
@@ -714,43 +1027,47 @@
       // Start Plaza
       const plaza = new THREE.Mesh(
         new THREE.CylinderGeometry(13.2, 13.8, 0.24, 48),
-        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 })
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.82 })
       );
-      plaza.position.set(0, 0.02, 0);
-      plaza.receiveShadow = true;
-      scene.add(plaza);
+      plaza.position.set(0, 0.02, 0); plaza.receiveShadow = true; scene.add(plaza);
+      const plazaRim = new THREE.Mesh(
+        new THREE.RingGeometry(12.6, 13.3, 48),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.55 })
+      );
+      plazaRim.rotation.x = -Math.PI / 2; plazaRim.position.set(0, 0.15, 0); scene.add(plazaRim);
 
-      // Asphalt Roads
-      const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+      // Asphalt roads
+      const roadMat = new THREE.MeshStandardMaterial({
+        map: createHDAsphaltTexture(),
+        bumpMap: createHDBumpTexture(2, 6, 95),
+        bumpScale: 0.06,
+        roughness: 0.86, metalness: 0.05
+      });
       function addRoad(x, z, w, l, rotY = 0) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, l), roadMat);
-        m.position.set(x, 0.03, z);
-        m.rotation.y = rotY;
-        m.receiveShadow = true;
-        scene.add(m);
+        m.position.set(x, 0.03, z); m.rotation.y = rotY; m.receiveShadow = true; scene.add(m);
       }
-      addRoad(0, -26, 7.6, 52); // North to Project Courtyard
-      addRoad(0, 26, 7.6, 48);  // South to Certificate Pavilion
-      addRoad(-24, 0, 44, 7.2); // West to Bengkel Bagas
-      addRoad(-24, -18, 6.4, 42, 0.96); // Branch to Skill Arena
+      addRoad(0, -26, 7.6, 52);
+      addRoad(0, 26, 7.6, 48);
+      addRoad(-24, 0, 44, 7.2);
+      addRoad(-24, -18, 6.4, 42, 0.96);
+
+      // East island landing pad past the bridge ramp
+      const eastPad = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.2, 7.6, 0.18, 28),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 })
+      );
+      eastPad.position.set(61, 0.01, 0); eastPad.receiveShadow = true; scene.add(eastPad);
 
       // Ocean-Blue Flowing River
       const waterTex = createOceanWaterTexture();
       const riverMat = new THREE.MeshStandardMaterial({
-        map: waterTex,
-        color: 0x0ea5e9,
-        emissive: 0x0369a1,
-        emissiveIntensity: 0.25,
-        roughness: 0.18,
-        metalness: 0.2,
-        transparent: true,
-        opacity: 0.94,
-        side: THREE.DoubleSide
+        map: waterTex, color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.25,
+        roughness: 0.18, metalness: 0.2, transparent: true, opacity: 0.94, side: THREE.DoubleSide
       });
 
       const riverSegs = 68;
-      const wPos = [], wUv = [], wIdx = [];
-      const bPos = [], bIdx = [];
+      const wPos = [], wUv = [], wIdx = [], bPos = [], bIdx = [];
       for (let i = 0; i <= riverSegs; i++) {
         const z = -82 + (i / riverSegs) * 164;
         const cx = getRiverCenterX(z);
@@ -766,34 +1083,42 @@
       }
       const bedGeo = new THREE.BufferGeometry();
       bedGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
-      bedGeo.setIndex(bIdx);
-      bedGeo.computeVertexNormals();
-      const riverBed = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ color: 0x023e8a, roughness: 0.95 }));
-      scene.add(riverBed);
+      bedGeo.setIndex(bIdx); bedGeo.computeVertexNormals();
+      scene.add(new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ color: 0x023e8a, roughness: 0.95 })));
 
       const waterGeo = new THREE.BufferGeometry();
       waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(wPos, 3));
       waterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wUv, 2));
-      waterGeo.setIndex(wIdx);
-      waterGeo.computeVertexNormals();
-      const riverMesh = new THREE.Mesh(waterGeo, riverMat);
-      scene.add(riverMesh);
+      waterGeo.setIndex(wIdx); waterGeo.computeVertexNormals();
+      scene.add(new THREE.Mesh(waterGeo, riverMat));
+
+      // Ring River surrounding the entire portfolio courtyard
+      const ringBed = new THREE.Mesh(
+        new THREE.RingGeometry(RING_R - RING_HALF_W - 1.8, RING_R + RING_HALF_W + 1.8, 96),
+        new THREE.MeshStandardMaterial({ color: 0x023e8a, roughness: 0.95, side: THREE.DoubleSide })
+      );
+      ringBed.rotation.x = -Math.PI / 2;
+      ringBed.position.y = -0.015;
+      scene.add(ringBed);
+
+      const ringWater = new THREE.Mesh(
+        new THREE.RingGeometry(RING_R - RING_HALF_W, RING_R + RING_HALF_W, 96),
+        riverMat
+      );
+      ringWater.rotation.x = -Math.PI / 2;
+      ringWater.position.y = WATER_Y;
+      scene.add(ringWater);
 
       // Ice Lagoon (North-East)
       const lagoonBed = new THREE.Mesh(
         new THREE.CircleGeometry(LAGOON.r + 1.5, 42),
         new THREE.MeshStandardMaterial({ color: 0x023e8a, roughness: 0.9 })
       );
-      lagoonBed.rotation.x = -Math.PI / 2;
-      lagoonBed.position.set(LAGOON.cx, -0.02, LAGOON.cz);
-      scene.add(lagoonBed);
+      lagoonBed.rotation.x = -Math.PI / 2; lagoonBed.position.set(LAGOON.cx, -0.02, LAGOON.cz); scene.add(lagoonBed);
 
       const lagoonWater = new THREE.Mesh(new THREE.CircleGeometry(LAGOON.r, 42), riverMat);
-      lagoonWater.rotation.x = -Math.PI / 2;
-      lagoonWater.position.set(LAGOON.cx, WATER_Y, LAGOON.cz);
-      scene.add(lagoonWater);
+      lagoonWater.rotation.x = -Math.PI / 2; lagoonWater.position.set(LAGOON.cx, WATER_Y, LAGOON.cz); scene.add(lagoonWater);
 
-      // Ice Cliffs around Lagoon
       const iceMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.25, metalness: 0.1 });
       for (let i = 0; i < 8; i++) {
         const ang = -Math.PI * 0.15 + i * 0.34;
@@ -801,11 +1126,24 @@
         const iz = LAGOON.cz - Math.abs(Math.sin(ang)) * (LAGOON.r + 2.2);
         const h = 5 + (i % 3) * 3.2;
         const cliff = new THREE.Mesh(new THREE.DodecahedronGeometry(3.5 + (i % 2), 0), iceMat);
-        cliff.scale.set(1.1, h / 3.5, 0.9);
-        cliff.position.set(ix, h * 0.4, iz);
-        scene.add(cliff);
+        cliff.scale.set(1.1, h / 3.5, 0.9); cliff.position.set(ix, h * 0.4, iz); scene.add(cliff);
         addCircleCollider(ix, iz, 3.2);
       }
+
+      // Rain / Snow sky particle pool
+      const WEATHER_COUNT = 520;
+      const wpPos = new Float32Array(WEATHER_COUNT * 3);
+      for (let i = 0; i < WEATHER_COUNT; i++) {
+        wpPos[i * 3] = (Math.random() - 0.5) * 90;
+        wpPos[i * 3 + 1] = Math.random() * 34;
+        wpPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+      }
+      const weatherGeo = new THREE.BufferGeometry();
+      weatherGeo.setAttribute('position', new THREE.BufferAttribute(wpPos, 3));
+      const weatherMat = new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.32, transparent: true, opacity: 0.85, depthWrite: false });
+      const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
+      weatherPoints.visible = false;
+      scene.add(weatherPoints);
 
       // =========================================================================
       // 7. GREEN SUSPENSION BRIDGE WITH 3D RAMPS (HIGH CLEARANCE FOR BOAT)
@@ -819,56 +1157,42 @@
         const span = BRIDGE_X2 - BRIDGE_X1;
         const deck = new THREE.Mesh(new THREE.BoxGeometry(span, 0.45, BRIDGE_HALF_W * 2), deckMat);
         deck.position.set((BRIDGE_X1 + BRIDGE_X2) / 2, BRIDGE_Y - 0.22, 0);
-        deck.castShadow = true; deck.receiveShadow = true;
-        g.add(deck);
+        deck.castShadow = true; deck.receiveShadow = true; g.add(deck);
 
-        // White center dashed markings
         const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
         for (let x = BRIDGE_X1 + 2; x < BRIDGE_X2 - 1; x += 4.2) {
           const d = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.04, 0.22), dashMat);
-          d.position.set(x, BRIDGE_Y + 0.02, 0);
-          g.add(d);
+          d.position.set(x, BRIDGE_Y + 0.02, 0); g.add(d);
         }
 
-        // West & East Ramps
         const rampSlopeLen = Math.hypot(BRIDGE_RAMP_LEN, BRIDGE_Y);
         const rampAngle = Math.atan2(BRIDGE_Y, BRIDGE_RAMP_LEN);
         const makeRamp = (xCenter, dir) => {
           const rDeck = new THREE.Mesh(new THREE.BoxGeometry(rampSlopeLen, 0.4, BRIDGE_HALF_W * 2), deckMat);
           rDeck.position.set(xCenter, BRIDGE_Y / 2 - 0.16, 0);
           rDeck.rotation.z = dir * rampAngle;
-          rDeck.receiveShadow = true; rDeck.castShadow = true;
-          g.add(rDeck);
+          rDeck.receiveShadow = true; rDeck.castShadow = true; g.add(rDeck);
 
-          // Side green railings on ramp
           [-BRIDGE_HALF_W + 0.2, BRIDGE_HALF_W - 0.2].forEach((rz) => {
             const rail = new THREE.Mesh(new THREE.BoxGeometry(rampSlopeLen, 0.85, 0.24), greenSteel);
             rail.position.set(xCenter, BRIDGE_Y / 2 + 0.4, rz);
-            rail.rotation.z = dir * rampAngle;
-            g.add(rail);
+            rail.rotation.z = dir * rampAngle; g.add(rail);
           });
         };
         makeRamp(BRIDGE_X1 - BRIDGE_RAMP_LEN / 2, 1);
         makeRamp(BRIDGE_X2 + BRIDGE_RAMP_LEN / 2, -1);
 
-        // Main Towers & Side Railings
         [-BRIDGE_HALF_W + 0.22, BRIDGE_HALF_W - 0.22].forEach((sideZ) => {
           const rail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.9, 0.24), greenSteel);
-          rail.position.set((BRIDGE_X1 + BRIDGE_X2) / 2, BRIDGE_Y + 0.45, sideZ);
-          g.add(rail);
+          rail.position.set((BRIDGE_X1 + BRIDGE_X2) / 2, BRIDGE_Y + 0.45, sideZ); g.add(rail);
 
           [BRIDGE_X1, BRIDGE_X2].forEach((tx) => {
             const tower = new THREE.Mesh(new THREE.BoxGeometry(0.95, 13.5, 0.95), darkGreen);
-            tower.position.set(tx, BRIDGE_Y + 6.2, sideZ);
-            tower.castShadow = true;
-            g.add(tower);
-
+            tower.position.set(tx, BRIDGE_Y + 6.2, sideZ); tower.castShadow = true; g.add(tower);
             const pier = new THREE.Mesh(new THREE.BoxGeometry(2.2, BRIDGE_Y + 0.6, 2.2), darkGreen);
-            pier.position.set(tx, BRIDGE_Y / 2 - 0.2, sideZ);
-            g.add(pier);
+            pier.position.set(tx, BRIDGE_Y / 2 - 0.2, sideZ); g.add(pier);
           });
 
-          // Curved suspension cable
           const pts = [];
           for (let i = 0; i <= 18; i++) {
             const t = i / 18;
@@ -879,21 +1203,16 @@
             if (i > 0 && i < 18 && i % 2 === 0) {
               const vh = cy - BRIDGE_Y;
               const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, vh, 6), greenSteel);
-              hanger.position.set(cx, BRIDGE_Y + vh / 2, sideZ);
-              g.add(hanger);
+              hanger.position.set(cx, BRIDGE_Y + vh / 2, sideZ); g.add(hanger);
             }
           }
-          const cable = new THREE.Mesh(
-            new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.14, 6, false),
-            greenSteel
-          );
-          g.add(cable);
+          g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.14, 6, false), greenSteel));
         });
         scene.add(g);
       })();
 
       // =========================================================================
-      // 8. INTERACTIVE PADS, BEACONS & SPECIAL ZONES
+      // 8. INTERACTIVE PADS, BEACONS, BGS MONUMENT & SPECIAL ZONES
       // =========================================================================
       function createInteractivePad(x, z, radius, colorHex, label, onActivate, baseY = 0.14) {
         const hexCss = '#' + colorHex.toString(16).padStart(6, '0');
@@ -901,44 +1220,35 @@
           new THREE.RingGeometry(radius - 0.36, radius, 36),
           new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide })
         );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(x, baseY + 0.03, z);
-        scene.add(ring);
+        ring.rotation.x = -Math.PI / 2; ring.position.set(x, baseY + 0.03, z); scene.add(ring);
 
         const disc = new THREE.Mesh(
           new THREE.CircleGeometry(radius - 0.38, 36),
           new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
         );
-        disc.rotation.x = -Math.PI / 2;
-        disc.position.set(x, baseY + 0.02, z);
-        scene.add(disc);
+        disc.rotation.x = -Math.PI / 2; disc.position.set(x, baseY + 0.02, z); scene.add(disc);
 
         const halo = new THREE.Mesh(
           new THREE.CylinderGeometry(radius * 0.94, radius * 0.96, 1.1, 28, 1, true),
           new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
         );
-        halo.position.set(x, baseY + 0.55, z);
-        scene.add(halo);
+        halo.position.set(x, baseY + 0.55, z); scene.add(halo);
 
         const beacon = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.42, 0),
           new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.75, roughness: 0.2, metalness: 0.5 })
         );
-        beacon.position.set(x, baseY + 1.5, z);
-        scene.add(beacon);
+        beacon.position.set(x, baseY + 1.5, z); scene.add(beacon);
 
         const lblTex = createSignTexture(label.toUpperCase(), 'MASUK / KLIK BULATAN', '#0f172a', hexCss);
         const labelMesh = new THREE.Mesh(
           new THREE.PlaneGeometry(3.8, 0.95),
           new THREE.MeshBasicMaterial({ map: lblTex, side: THREE.DoubleSide, transparent: true })
         );
-        labelMesh.position.set(x, baseY + 2.6, z);
-        scene.add(labelMesh);
+        labelMesh.position.set(x, baseY + 2.6, z); scene.add(labelMesh);
 
         const padObj = { x, z, radius, label, onActivate, ring, disc, halo, beacon, labelMesh, baseY };
-        disc.userData.pad = padObj;
-        beacon.userData.pad = padObj;
-        labelMesh.userData.pad = padObj;
+        disc.userData.pad = padObj; beacon.userData.pad = padObj; labelMesh.userData.pad = padObj;
         padHitTargets.push(disc, beacon, labelMesh);
         interactivePads.push(padObj);
       }
@@ -955,21 +1265,43 @@
           new THREE.PlaneGeometry(10.8, 2.5),
           new THREE.MeshBasicMaterial({ map: createSignTexture(title, subtitle, '#0f172a', hexCss), side: THREE.DoubleSide })
         );
-        sign.position.set(0, 6.2, 0);
-        g.add(sign);
+        sign.position.set(0, 6.2, 0); g.add(sign);
 
-        // Sky beacon pillar for instant long-distance visibility
         const beam = new THREE.Mesh(
           new THREE.CylinderGeometry(0.55, 1.35, 34, 16, 1, true),
           new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
         );
-        beam.position.set(0, 17, -2);
-        g.add(beam);
+        beam.position.set(0, 17, -2); g.add(beam);
 
-        g.position.set(x, 0, z);
-        g.rotation.y = rotY;
-        scene.add(g);
+        g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
       }
+
+      // Permanent BGS 2-sided framed monument beside Start Plaza (never blocks road/bridge)
+      (function buildBGSMonument() {
+        const mx = 11.5, mz = 11.5, rot = -Math.PI * 0.75;
+        const g = new THREE.Group();
+        const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.8, roughness: 0.22 });
+        const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
+        const ped = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.7, 1.6), darkMat);
+        ped.position.y = 0.35; ped.castShadow = true; g.add(ped);
+        [-2.4, 2.4].forEach((px) => {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.8, 0.28), goldMat);
+          post.position.set(px, 2.4, 0); post.castShadow = true; g.add(post);
+        });
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(4.9, 3.3, 0.26), goldMat);
+        frame.position.set(0, 2.95, 0); frame.castShadow = true; g.add(frame);
+
+        const bgsTex = new THREE.CanvasTexture(bgsMasterCanvas);
+        bgsTex.encoding = THREE.sRGBEncoding;
+        const photoMat = new THREE.MeshBasicMaterial({ map: bgsTex });
+        const front = new THREE.Mesh(new THREE.PlaneGeometry(4.55, 3.0), photoMat);
+        front.position.set(0, 2.95, 0.14); g.add(front);
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(4.55, 3.0), photoMat);
+        back.rotation.y = Math.PI; back.position.set(0, 2.95, -0.14); g.add(back);
+
+        g.position.set(mx, 0, mz); g.rotation.y = rot; scene.add(g);
+        addOBB(mx, mz, 2.8, 0.85, rot);
+      })();
 
       // 8A. ZONA KHUSUS PROJECT (North)
       createZoneGate(0, -40, 0, 'ZONA KHUSUS PROJECT', 'BENGKEL KARYA & PORTFOLIO', 0x38bdf8);
@@ -980,15 +1312,12 @@
 
         const base = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.35, 7.2), new THREE.MeshStandardMaterial({ color: 0x334155 }));
         base.position.y = 0.17; g.add(base);
-
         const back = new THREE.Mesh(new THREE.BoxGeometry(8.8, 5.4, 0.45), wallMat);
         back.position.set(0, 2.85, -3.1); back.castShadow = true; g.add(back);
-
         [-4.2, 4.2].forEach((sx) => {
           const sw = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 6.6), wallMat);
           sw.position.set(sx, 2.85, 0); sw.castShadow = true; g.add(sw);
         });
-
         const roof = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.55, 8.2), roofMat);
         roof.position.set(0, 5.75, 0); roof.rotation.x = 0.12; roof.castShadow = true; g.add(roof);
 
@@ -996,19 +1325,15 @@
           new THREE.PlaneGeometry(7.2, 4.2),
           new THREE.MeshBasicMaterial({ map: createProjectScreenTexture(proj) })
         );
-        screen.position.set(0, 2.9, -2.72);
-        g.add(screen);
+        screen.position.set(0, 2.9, -2.72); g.add(screen);
 
         const fascia = new THREE.Mesh(
           new THREE.PlaneGeometry(7.4, 1.5),
           new THREE.MeshBasicMaterial({ map: createSignTexture(proj.title, proj.category, '#0f172a', proj.color), side: THREE.DoubleSide })
         );
-        fascia.position.set(0, 6.85, 3.2);
-        g.add(fascia);
+        fascia.position.set(0, 6.85, 3.2); g.add(fascia);
 
-        g.position.set(proj.pos.x, 0, proj.pos.z);
-        g.rotation.y = proj.rotY;
-        scene.add(g);
+        g.position.set(proj.pos.x, 0, proj.pos.z); g.rotation.y = proj.rotY; scene.add(g);
         addOBB(proj.pos.x, proj.pos.z, 4.6, 3.6, proj.rotY);
 
         const px = proj.pos.x + Math.sin(proj.rotY) * 6.4;
@@ -1018,22 +1343,20 @@
       createInteractivePad(0, -46.2, 3.2, 0x38bdf8, 'Semua Portfolio Project', () => openAllProjectsModal(), 0.14);
 
       // 8B. ZONA KHUSUS SKILL (North-West Volcanic Arena)
-      createZoneGate(SKILL_ARENA.cx + 12.5, SKILL_ARENA.cz, Math.PI / 2, 'ZONA KHUSUS SKILL', 'ARENA VULKANIK & TECH STACK', 0xf97316);
+      // Align gate perpendicular to the diagonal approach road & clear of the path
+      const skillGateRot = 0.96;
+      createZoneGate(SKILL_ARENA.cx + 11.4, SKILL_ARENA.cz + 8.6, skillGateRot, 'ZONA KHUSUS SKILL', 'ARENA VULKANIK & TECH STACK', 0xf97316);
       const skillFloor = new THREE.Mesh(
         new THREE.CylinderGeometry(SKILL_ARENA.r, SKILL_ARENA.r + 1.4, 0.36, 40),
         new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.9 })
       );
-      skillFloor.position.set(SKILL_ARENA.cx, 0.02, SKILL_ARENA.cz);
-      skillFloor.receiveShadow = true;
-      scene.add(skillFloor);
+      skillFloor.position.set(SKILL_ARENA.cx, 0.02, SKILL_ARENA.cz); skillFloor.receiveShadow = true; scene.add(skillFloor);
 
       const lavaRing = new THREE.Mesh(
         new THREE.RingGeometry(SKILL_ARENA.r - 1.2, SKILL_ARENA.r + 0.2, 40),
         new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide })
       );
-      lavaRing.rotation.x = -Math.PI / 2;
-      lavaRing.position.set(SKILL_ARENA.cx, 0.22, SKILL_ARENA.cz);
-      scene.add(lavaRing);
+      lavaRing.rotation.x = -Math.PI / 2; lavaRing.position.set(SKILL_ARENA.cx, 0.22, SKILL_ARENA.cz); scene.add(lavaRing);
 
       SKILLS.forEach((sk, i) => {
         const ang = (i / SKILLS.length) * Math.PI * 2 + Math.PI / 4;
@@ -1065,8 +1388,7 @@
         base.position.set(cx, 0.14, cz); base.receiveShadow = true; scene.add(base);
         for (let i = 0; i < 8; i++) {
           const ang = (i / 8) * Math.PI * 2;
-          const px = cx + Math.cos(ang) * 8.4;
-          const pz = cz + Math.sin(ang) * 8.4;
+          const px = cx + Math.cos(ang) * 8.4, pz = cz + Math.sin(ang) * 8.4;
           const col = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 6.2, 12), gold);
           col.position.set(px, 3.4, pz); col.castShadow = true; scene.add(col);
           addCircleCollider(px, pz, 0.7);
@@ -1079,8 +1401,7 @@
         ped.position.y = 0.9; trophyGroup.add(ped);
         const cup = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.45, 1.8, 16), gold);
         cup.position.y = 2.6; trophyGroup.add(cup);
-        trophyGroup.position.set(cx, 0.2, cz);
-        scene.add(trophyGroup);
+        trophyGroup.position.set(cx, 0.2, cz); scene.add(trophyGroup);
         addCircleCollider(cx, cz, 1.8);
 
         createInteractivePad(cx, cz - 11.8, 3.0, 0xfbbf24, 'Galeri Sertifikat', () => openCertificatesModal(), 0.14);
@@ -1099,88 +1420,105 @@
           new THREE.MeshBasicMaterial({ map: createSignTexture('BENGKEL BAGAS', 'PROFIL • KONTAK • KARYA', '#0f172a', '#ef4444'), side: THREE.DoubleSide })
         );
         sign.position.set(0, 4.9, 5.15); g.add(sign);
-        g.position.set(bx, 0, bz);
-        scene.add(g);
+        g.position.set(bx, 0, bz); scene.add(g);
         addOBB(bx, bz, 7.2, 5.2, 0);
         createInteractivePad(bx + 8.4, bz - 6.8, 2.8, 0xef4444, 'Bengkel Bagas • Tentang', () => openAboutModal(), 0.14);
       })();
 
-      // 8E. PERMANENT BGS PHOTO MONUMENT (Side of Start Plaza)
-      (function buildPhotoMonument() {
-        const mx = 11.5, mz = 11.5, ry = -0.6;
-        const g = new THREE.Group();
-        const bgsTex = new THREE.CanvasTexture(bgsMasterCanvas);
-        bgsTex.encoding = THREE.sRGBEncoding;
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(6.4, 4.5, 0.5), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.25 }));
-        frame.position.y = 3.2; frame.castShadow = true; g.add(frame);
-        const artFront = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.7), new THREE.MeshBasicMaterial({ map: bgsTex }));
-        artFront.position.set(0, 3.2, 0.27); g.add(artFront);
-        const artBack = artFront.clone(); artBack.position.z = -0.27; artBack.rotation.y = Math.PI; g.add(artBack);
-        const base = new THREE.Mesh(new THREE.BoxGeometry(7.0, 1.0, 1.2), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
-        base.position.y = 0.5; g.add(base);
-        g.position.set(mx, 0, mz); g.rotation.y = ry;
-        scene.add(g);
-        addOBB(mx, mz, 3.5, 0.8, ry);
-        createInteractivePad(9.2, 15.2, 2.6, 0xef4444, 'Profil Bagas Setiawan', () => openAboutModal(), 0.14);
-      })();
-
-      // Trees around map (away from roads)
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
-      const leafGreen = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.8 });
-      const leafAutumn = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 });
+      // HD Layered Trees
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.92 });
+      const leafGreenDark = new THREE.MeshStandardMaterial({ color: 0x0f3f24, roughness: 0.8 });
+      const leafGreenMid = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.76 });
+      const leafAutumnDark = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.82 });
+      const leafAutumnBright = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.76 });
       function addTree(x, z, autumn = false) {
+        if (isInsideWater(x, z) || Math.abs(x - getRiverCenterX(z)) < 12) return;
         const tg = new THREE.Group();
-        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 2.8, 7), trunkMat);
-        tr.position.y = 1.4; tr.castShadow = true; tg.add(tr);
-        const cr = new THREE.Mesh(new THREE.ConeGeometry(2.1, 4.6, 7), autumn ? leafAutumn : leafGreen);
-        cr.position.y = 4.4; cr.castShadow = true; tg.add(cr);
-        tg.position.set(x, 0, z);
-        scene.add(tg);
-        addCircleCollider(x, z, 0.7);
+        const root = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.68, 0.75, 8), trunkMat);
+        root.position.y = 0.35; root.castShadow = true; tg.add(root);
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 3.2, 8), trunkMat);
+        tr.position.y = 1.6; tr.castShadow = true; tg.add(tr);
+        const c1 = autumn ? leafAutumnDark : leafGreenDark;
+        const c2 = autumn ? leafAutumnBright : leafGreenMid;
+        const t1 = new THREE.Mesh(new THREE.ConeGeometry(2.45, 2.8, 9), c1); t1.position.y = 3.2; t1.castShadow = true; tg.add(t1);
+        const t2 = new THREE.Mesh(new THREE.ConeGeometry(1.95, 2.6, 9), c2); t2.position.y = 4.65; t2.castShadow = true; tg.add(t2);
+        const t3 = new THREE.Mesh(new THREE.ConeGeometry(1.28, 2.1, 8), c2); t3.position.y = 5.95; t3.castShadow = true; tg.add(t3);
+        tg.position.set(x, 0, z); scene.add(tg);
+        addCircleCollider(x, z, 0.82);
       }
-      [[-24, 24], [-30, 34], [-18, 36], [12, -26], [-18, -22], [58, -16], [62, 12], [54, 28], [-64, 18], [56, 44]].forEach(([tx, tz], i) => {
-        addTree(tx, tz, i % 3 === 0);
-      });
+      [
+        [-24, 24], [-32, 36], [-18, 38], [13, -24], [-20, -24],
+        [58, -16], [64, 12], [56, 28], [-64, 20], [56, 44],
+        [20, 34], [-58, -8], [-66, -18], [66, -34], [22, -32]
+      ].forEach(([tx, tz], i) => addTree(tx, tz, i % 3 === 0));
 
       // =========================================================================
-      // 9. INTERACTIVE DARK-GREEN 3D GRASS WITH BASE STONES
+      // 9. INTERACTIVE DARK-GREEN HD 3D GRASS WITH BASE STONES
       // =========================================================================
-      const grassCount = 900;
-      const bladeGeo = new THREE.ConeGeometry(0.14, 0.95, 4);
-      bladeGeo.translate(0, 0.475, 0);
-      const grassMat = new THREE.MeshStandardMaterial({ color: 0x1e6b34, roughness: 0.75 });
-      const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, grassCount);
-      const stoneGeo = new THREE.DodecahedronGeometry(0.24, 0);
-      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
-      const stoneMesh = new THREE.InstancedMesh(stoneGeo, stoneMat, Math.floor(grassCount / 3));
+      function createHDGrassTexture() {
+        const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 128, 0, 0);
+        g.addColorStop(0.0, '#0b3d1e');
+        g.addColorStop(0.55, '#1c7c39');
+        g.addColorStop(1.0, '#84cc16');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+        const t = new THREE.CanvasTexture(c);
+        t.encoding = THREE.sRGBEncoding;
+        return t;
+      }
+
+      const grassCount = 1100;
+      const hdGrassGeo = new THREE.PlaneGeometry(0.18, 1.15, 1, 5);
+      const gp = hdGrassGeo.attributes.position;
+      for (let i = 0; i < gp.count; i++) {
+        const py = gp.getY(i) + 0.575;
+        const t = Math.max(0, Math.min(1, py / 1.15));
+        gp.setX(i, gp.getX(i) * (1 - t * 0.92));
+        gp.setY(i, py);
+        gp.setZ(i, Math.pow(t, 1.8) * 0.34);
+      }
+      hdGrassGeo.computeVertexNormals();
+      const grassMat = new THREE.MeshStandardMaterial({
+        map: createHDGrassTexture(), roughness: 0.65, metalness: 0.04, side: THREE.DoubleSide
+      });
+      const grassMesh = new THREE.InstancedMesh(hdGrassGeo, grassMat, grassCount);
+      grassMesh.receiveShadow = true;
+
+      const stoneGeo = new THREE.DodecahedronGeometry(0.26, 1);
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, metalness: 0.06 });
+      const stoneMesh = new THREE.InstancedMesh(stoneGeo, stoneMat, Math.floor(grassCount / 4));
 
       const grassData = [];
       const dummy = new THREE.Object3D();
       let gi = 0, si = 0;
-      for (let attempt = 0; attempt < 3500 && gi < grassCount; attempt++) {
-        const gx = (Math.random() - 0.5) * 145;
-        const gz = (Math.random() - 0.5) * 145;
-        if (Math.hypot(gx, gz) < 13.8) continue;
-        if (Math.hypot(gx, gz + 52) < 19.5) continue;
-        if (Math.hypot(gx - SKILL_ARENA.cx, gz - SKILL_ARENA.cz) < SKILL_ARENA.r + 3.2) continue;
-        if (Math.hypot(gx, gz - 54) < 13.5) continue;
-        if (Math.abs(gx) < 5.0 && Math.abs(gz) < 42) continue;
-        if (Math.abs(gz) < 5.0 && gx > -46 && gx < 14) continue;
-        if (isInsideWater(gx, gz) || Math.abs(gx - getRiverCenterX(gz)) < 11.4) continue;
-        if (Math.abs(gx + 46) < 10 && Math.abs(gz - 14) < 8) continue;
+      for (let attempt = 0; attempt < 4500 && gi < grassCount; attempt++) {
+        const gx = (Math.random() - 0.5) * 140;
+        const gz = (Math.random() - 0.5) * 140;
+        if (Math.hypot(gx, gz) < 14.5) continue;
+        if (Math.hypot(gx, gz + 54) < 20.5) continue;
+        if (Math.hypot(gx - SKILL_ARENA.cx, gz - SKILL_ARENA.cz) < SKILL_ARENA.r + 3.6) continue;
+        if (Math.hypot(gx, gz - 54) < 14.2) continue;
+        if (Math.hypot(gx - 61, gz) < 8.4) continue;
+        if (Math.abs(gx) < 5.6 && Math.abs(gz) < 46) continue;
+        if (Math.abs(gz) < 5.6 && gx > -48 && gx < 58) continue;
+        if (isInsideWater(gx, gz) || Math.abs(gx - getRiverCenterX(gz)) < 11.8) continue;
+        if (Math.abs(gx + 46) < 10.5 && Math.abs(gz - 14) < 8.5) continue;
+        if (Math.hypot(gx - 11.5, gz - 11.5) < 5.2) continue;
+        if (Math.hypot(gx, gz) > RING_R - RING_HALF_W - 2.2) continue;
 
-        const sc = 0.75 + Math.random() * 0.65;
+        const sc = 0.78 + Math.random() * 0.72;
         const ry = Math.random() * Math.PI * 2;
-        grassData.push({ x: gx, z: gz, sc, ry, bendX: 0, bendZ: 0, vx: 0, vz: 0 });
+        grassData.push({ x: gx, z: gz, sc, ry, bendX: 0, bendZ: 0 });
         dummy.position.set(gx, 0, gz);
         dummy.rotation.set(0, ry, 0);
         dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
         grassMesh.setMatrixAt(gi, dummy.matrix);
 
-        if (gi % 3 === 0 && si < stoneMesh.count) {
-          dummy.position.set(gx + 0.14, 0.04, gz);
-          dummy.scale.set(0.8 + Math.random() * 0.4, 0.45, 0.8 + Math.random() * 0.4);
+        if (gi % 4 === 0 && si < stoneMesh.count) {
+          dummy.position.set(gx + 0.16, 0.04, gz);
+          dummy.scale.set(0.85 + Math.random() * 0.45, 0.42, 0.85 + Math.random() * 0.45);
           dummy.updateMatrix();
           stoneMesh.setMatrixAt(si++, dummy.matrix);
         }
@@ -1188,133 +1526,829 @@
       }
       grassMesh.count = gi;
       stoneMesh.count = si;
+      grassMesh.instanceMatrix.needsUpdate = true;
+      stoneMesh.instanceMatrix.needsUpdate = true;
       scene.add(grassMesh);
       scene.add(stoneMesh);
 
       // =========================================================================
-      // 10. VEHICLE: BUGATTI VEYRON GRAND SPORT VITESSE + CLASSIC WOODEN BOAT
+      // 10. HD BUGATTI VEYRON GRAND SPORT VITESSE + CLASSIC WOODEN BOAT
       // =========================================================================
       const vehicleGroup = new THREE.Group();
       scene.add(vehicleGroup);
 
-      // 10A. Bugatti Veyron (White-Silver Open Top)
-      const carGroup = new THREE.Group();
-      const bodyWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.18, metalness: 0.45 });
-      const carbonBlack = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.65 });
-      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.12, metalness: 0.92 });
-      const rimMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.2, metalness: 0.85 });
+      // 6-face CubeTexture studio reflection map (universally safe in WebGL1/WebGL2 r128)
+      function createHDStudioCubeMap() {
+        try {
+          const makeFace = (topCol, midCol, botCol, strip) => {
+            const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            const g = ctx.createLinearGradient(0, 0, 0, 128);
+            g.addColorStop(0, topCol); g.addColorStop(0.5, midCol); g.addColorStop(1, botCol);
+            ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+            if (strip) {
+              ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillRect(8, 30, 112, 16);
+              ctx.fillStyle = 'rgba(186,230,253,0.45)'; ctx.fillRect(0, 60, 128, 8);
+            }
+            return c;
+          };
+          const cube = new THREE.CubeTexture([
+            makeFace('#60a5fa', '#e0f2fe', '#1e293b', true),
+            makeFace('#60a5fa', '#e0f2fe', '#1e293b', true),
+            makeFace('#bae6fd', '#f8fafc', '#cbd5e1', true),
+            makeFace('#0f172a', '#1e293b', '#09090b', false),
+            makeFace('#60a5fa', '#e0f2fe', '#1e293b', true),
+            makeFace('#60a5fa', '#e0f2fe', '#1e293b', true)
+          ]);
+          cube.encoding = THREE.sRGBEncoding;
+          cube.needsUpdate = true;
+          return cube;
+        } catch (_) {
+          return null;
+        }
+      }
 
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.52, 4.45), bodyWhite);
-      chassis.position.y = 0.58; chassis.castShadow = true; carGroup.add(chassis);
-      const hood = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.22, 1.55), bodyWhite);
-      hood.position.set(0, 0.88, 1.15); hood.rotation.x = 0.14; carGroup.add(hood);
-      // Black C-line side intakes
-      [-1.08, 1.08].forEach((sx) => {
-        const cline = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 1.85), carbonBlack);
-        cline.position.set(sx, 0.62, -0.35); carGroup.add(cline);
-      });
-      // Horseshoe Grille
-      const grille = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.06, 8, 18), chromeMat);
-      grille.position.set(0, 0.52, 2.24); carGroup.add(grille);
-      // Open Cockpit + Seats + Windshield + Roll-Hoop
-      const cockpit = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.18, 1.2), carbonBlack);
-      cockpit.position.set(0, 0.86, 0.05); carGroup.add(cockpit);
-      [-0.42, 0.42].forEach((sx) => {
-        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 0.3), carbonBlack);
-        seat.position.set(sx, 1.08, -0.32); carGroup.add(seat);
-        const scoop = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 1.15, 12), chromeMat);
-        scoop.rotation.x = Math.PI / 2; scoop.position.set(sx, 1.18, -1.1); carGroup.add(scoop);
-      });
-      const windshield = new THREE.Mesh(
-        new THREE.BoxGeometry(1.68, 0.48, 0.08),
-        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.48, roughness: 0.08 })
+      function createCarbonFiberTex() {
+        const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#0c1017'; ctx.fillRect(0, 0, 128, 128);
+        for (let y = 0; y < 128; y += 8) {
+          for (let x = 0; x < 128; x += 8) {
+            const odd = ((x / 8) + (y / 8)) % 2 === 0;
+            ctx.fillStyle = odd ? '#1f2937' : '#0f172a'; ctx.fillRect(x, y, 6, 4);
+            ctx.fillStyle = odd ? '#111827' : '#263244'; ctx.fillRect(x + 2, y + 4, 6, 4);
+          }
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6);
+        t.encoding = THREE.sRGBEncoding; return t;
+      }
+
+      function createHoneycombTex() {
+        const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.6;
+        const r = 8, dx = r * 1.5, dy = r * Math.sqrt(3);
+        for (let row = -1; row < 12; row++) {
+          for (let col = -1; col < 14; col++) {
+            const cx = col * dx, cy = row * dy + (col % 2 ? dy / 2 : 0);
+            ctx.beginPath();
+            for (let k = 0; k < 6; k++) {
+              const a = (Math.PI / 3) * k;
+              const px = cx + r * 0.85 * Math.cos(a), py = cy + r * 0.85 * Math.sin(a);
+              if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath(); ctx.stroke();
+          }
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.repeat.set(2.5, 2.5);
+        t.encoding = THREE.sRGBEncoding; return t;
+      }
+
+      function createBrakeDiscTex() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#64748b'; ctx.fillRect(0, 0, 256, 256);
+        const cx = 128, cy = 128;
+        const g = ctx.createRadialGradient(cx, cy, 34, cx, cy, 124);
+        g.addColorStop(0, '#1e293b'); g.addColorStop(0.32, '#334155');
+        g.addColorStop(0.36, '#94a3b8'); g.addColorStop(0.75, '#cbd5e1'); g.addColorStop(1, '#475569');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 124, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * Math.PI * 2;
+          [66, 86, 106].forEach((rd, idx) => {
+            ctx.beginPath(); ctx.arc(cx + Math.cos(ang + idx * 0.08) * rd, cy + Math.sin(ang + idx * 0.08) * rd, 3.2, 0, Math.PI * 2); ctx.fill();
+          });
+        }
+        const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+      }
+
+      function createEBEmblemTex() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, 256, 128);
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(128, 64, 120, 56, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.ellipse(128, 64, 108, 46, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 34px "Outfit", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('BUGATTI', 128, 66);
+        const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+      }
+
+      function createDashboardTex() {
+        const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#090d14'; ctx.fillRect(0, 0, 512, 128);
+        [[110, '420'], [256, 'RPM'], [402, '1001']].forEach(([gx, label], idx) => {
+          ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(gx, 66, 44, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = idx === 1 ? '#0c4a6e' : '#1e293b'; ctx.beginPath(); ctx.arc(gx, 66, 40, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(gx, 66); ctx.lineTo(gx + (idx === 1 ? 12 : -18), 36); ctx.stroke();
+          ctx.fillStyle = '#f8fafc'; ctx.font = '700 14px "Inter", sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label, gx, 94);
+        });
+        const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+      }
+
+      function createPlateTex() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, 256, 64);
+        ctx.fillStyle = '#dc2626'; ctx.fillRect(0, 0, 28, 64);
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, 252, 60);
+        ctx.fillStyle = '#ffffff'; ctx.font = '900 28px "Outfit", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('BGS 001', 142, 34);
+        const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+      }
+
+      function createGroundShadowTex() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(128, 256, 20, 128, 256, 235);
+        g.addColorStop(0.0, 'rgba(0,0,0,0.72)'); g.addColorStop(0.55, 'rgba(0,0,0,0.42)'); g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 512);
+        return new THREE.CanvasTexture(c);
+      }
+
+      function createTireTreadTex() {
+        const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#18181b'; ctx.fillRect(0, 0, 128, 256);
+        ctx.fillStyle = '#09090b'; [24, 52, 76, 104].forEach((gx) => ctx.fillRect(gx, 0, 6, 256));
+        ctx.strokeStyle = '#09090b'; ctx.lineWidth = 4;
+        for (let y = 0; y < 256; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(64, y + 12); ctx.lineTo(128, y); ctx.stroke(); }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 5);
+        t.encoding = THREE.sRGBEncoding; return t;
+      }
+
+      // Build HD Bugatti Veyron 16.4 Grand Sport Vitesse using safe MeshStandardMaterial + CubeTexture reflections
+      const carGroup = new THREE.Group();
+      const carBodyTilt = new THREE.Group();
+      carGroup.add(carBodyTilt);
+
+      const hdEnvMap = createHDStudioCubeMap();
+      const carbonTex = createCarbonFiberTex();
+      const honeycombTex = createHoneycombTex();
+      const brakeDiscTex = createBrakeDiscTex();
+      const ebTex = createEBEmblemTex();
+      const dashTex = createDashboardTex();
+      const plateTex = createPlateTex();
+      const treadTex = createTireTreadTex();
+
+      function makeEnvStdMat(opts) {
+        const params = Object.assign({}, opts);
+        if (hdEnvMap) {
+          params.envMap = hdEnvMap;
+          if (params.envMapIntensity === undefined) params.envMapIntensity = 1.1;
+        } else {
+          delete params.envMapIntensity;
+        }
+        return new THREE.MeshStandardMaterial(params);
+      }
+
+      const bodyPearl = makeEnvStdMat({ color: 0xf4f7fb, metalness: 0.28, roughness: 0.14, envMapIntensity: 1.05 });
+      const bodySilverAccent = makeEnvStdMat({ color: 0xdbe4ef, metalness: 0.52, roughness: 0.18, envMapIntensity: 1.15 });
+      const carbonMat = makeEnvStdMat({ color: 0x1e293b, map: carbonTex, metalness: 0.35, roughness: 0.34, envMapIntensity: 0.85 });
+      const matteBlackMat = new THREE.MeshStandardMaterial({ color: 0x090c12, roughness: 0.85, metalness: 0.08 });
+      const leatherDark = new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.62, metalness: 0.08 });
+      const leatherTrim = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+      const chromeMat = makeEnvStdMat({ color: 0xf1f5f9, metalness: 0.94, roughness: 0.10, envMapIntensity: 1.35 });
+      const rimAlloyMat = makeEnvStdMat({ color: 0xe5e9f0, metalness: 0.90, roughness: 0.16, envMapIntensity: 1.25 });
+      const honeycombMat = new THREE.MeshStandardMaterial({ map: honeycombTex, color: 0x64748b, roughness: 0.7, metalness: 0.4 });
+      const tireMat = new THREE.MeshStandardMaterial({ map: treadTex, color: 0x1c1f26, roughness: 0.86, metalness: 0.04 });
+      const redAccentMat = makeEnvStdMat({ color: 0xdc2626, roughness: 0.28, metalness: 0.35 });
+      const caliperMat = makeEnvStdMat({ color: 0x0284c7, roughness: 0.25, metalness: 0.55 });
+
+      const groundShadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.45, 6.05),
+        new THREE.MeshBasicMaterial({ map: createGroundShadowTex(), transparent: true, depthWrite: false, opacity: 0.92 })
       );
-      windshield.position.set(0, 1.12, 0.58); windshield.rotation.x = -0.62; carGroup.add(windshield);
-      // Active Rear Wing
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.08, 0.48), carbonBlack);
-      wing.position.set(0, 1.02, -2.02); carGroup.add(wing);
-      // Headlights & Taillights
-      const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      [-0.78, 0.78].forEach((lx) => {
-        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.08), headMat);
-        hl.position.set(lx, 0.68, 2.24); carGroup.add(hl);
+      groundShadow.rotation.x = -Math.PI / 2; groundShadow.position.set(0, 0.035, 0); carGroup.add(groundShadow);
+
+      function createSideFenderGeo(depth, archRearR, archFrontR) {
+        const s = new THREE.Shape();
+        const rDx = Math.sqrt(archRearR * archRearR - 0.21 * 0.21);
+        const fDx = Math.sqrt(archFrontR * archFrontR - 0.21 * 0.21);
+        const rAng = Math.atan2(-0.21, rDx);
+        const fAng = Math.atan2(-0.21, fDx);
+        s.moveTo(-2.22, 0.28);
+        s.lineTo(-1.36 - rDx, 0.21);
+        s.absarc(-1.36, 0.42, archRearR, Math.PI - rAng, rAng, true);
+        s.lineTo(1.36 - fDx, 0.21);
+        s.absarc(1.36, 0.42, archFrontR, Math.PI - fAng, fAng, true);
+        s.lineTo(2.14, 0.22);
+        s.quadraticCurveTo(2.31, 0.30, 2.27, 0.48);
+        s.bezierCurveTo(2.18, 0.69, 1.78, 0.96, 1.36, 0.98);
+        s.bezierCurveTo(0.88, 0.99, 0.45, 0.94, 0.14, 0.92);
+        s.bezierCurveTo(-0.36, 0.91, -0.78, 1.12, -1.32, 1.15);
+        s.bezierCurveTo(-1.82, 1.13, -2.14, 0.99, -2.27, 0.78);
+        s.bezierCurveTo(-2.33, 0.58, -2.30, 0.36, -2.22, 0.28);
+        const geo = new THREE.ExtrudeGeometry(s, {
+          depth, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.055, bevelSegments: 4, curveSegments: 20
+        });
+        geo.translate(0, 0, -depth / 2);
+        geo.rotateY(-Math.PI / 2);
+        return geo;
+      }
+
+      const fenderGeo = createSideFenderGeo(0.36, 0.485, 0.465);
+      [-0.80, 0.80].forEach((fx) => {
+        const fender = new THREE.Mesh(fenderGeo, bodyPearl);
+        fender.position.x = fx; fender.castShadow = true; fender.receiveShadow = true; carBodyTilt.add(fender);
       });
-      const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-      [-0.72, -0.44, 0.44, 0.72].forEach((tx) => {
-        const tl = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 12), tailMat);
-        tl.rotation.x = Math.PI / 2; tl.position.set(tx, 0.68, -2.24); carGroup.add(tl);
+
+      const haunchShape = new THREE.Shape();
+      const rhDx = Math.sqrt(0.49 * 0.49 - 0.19 * 0.19);
+      const rhAng = Math.atan2(-0.19, rhDx);
+      haunchShape.moveTo(-2.14, 0.36);
+      haunchShape.lineTo(-1.36 - rhDx, 0.23);
+      haunchShape.absarc(-1.36, 0.42, 0.49, Math.PI - rhAng, rhAng, true);
+      haunchShape.lineTo(-0.62, 0.24);
+      haunchShape.bezierCurveTo(-0.56, 0.65, -0.78, 1.06, -1.32, 1.12);
+      haunchShape.bezierCurveTo(-1.84, 1.10, -2.14, 0.88, -2.18, 0.56);
+      haunchShape.closePath();
+      const haunchGeo = new THREE.ExtrudeGeometry(haunchShape, {
+        depth: 0.14, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 3, curveSegments: 16
       });
-      // Wheels
-      const wheels = [];
-      [[-1.08, 1.38], [1.08, 1.38], [-1.1, -1.35], [1.1, -1.35]].forEach(([wx, wz]) => {
-        const wg = new THREE.Group();
-        const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.34, 18), carbonBlack);
-        tire.rotation.z = Math.PI / 2; wg.add(tire);
-        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.36, 12), rimMat);
-        rim.rotation.z = Math.PI / 2; wg.add(rim);
-        wg.position.set(wx, 0.42, wz);
-        carGroup.add(wg);
-        wheels.push(wg);
+      haunchGeo.translate(0, 0, -0.07); haunchGeo.rotateY(-Math.PI / 2);
+      [-0.98, 0.98].forEach((hx) => {
+        const hMesh = new THREE.Mesh(haunchGeo, bodyPearl);
+        hMesh.position.x = hx; hMesh.castShadow = true; carBodyTilt.add(hMesh);
       });
-      // NOS Flame Cones
-      const nosFlames = [];
-      [-0.22, 0.22].forEach((fx) => {
-        const flame = new THREE.Mesh(
-          new THREE.ConeGeometry(0.22, 2.6, 10),
-          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+
+      [[1.36, 0.42, 0.455], [-1.36, 0.42, 0.475]].forEach(([wz, wy, wr]) => {
+        [-0.78, 0.78].forEach((wx) => {
+          const liner = new THREE.Mesh(new THREE.CylinderGeometry(wr, wr, 0.50, 20, 1, true, 0, Math.PI), matteBlackMat);
+          liner.rotation.z = Math.PI / 2; liner.position.set(wx, wy, wz); carBodyTilt.add(liner);
+          const backPlate = new THREE.Mesh(new THREE.CircleGeometry(wr, 20), matteBlackMat);
+          backPlate.rotation.y = wx > 0 ? Math.PI / 2 : -Math.PI / 2;
+          backPlate.position.set(wx > 0 ? 0.54 : -0.54, wy, wz); carBodyTilt.add(backPlate);
+        });
+      });
+
+      const underbody = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.18, 4.24), matteBlackMat);
+      underbody.position.set(0, 0.25, 0); carBodyTilt.add(underbody);
+      [-0.99, 0.99].forEach((sx) => {
+        const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 1.88), carbonMat);
+        skirt.position.set(sx, 0.21, 0); carBodyTilt.add(skirt);
+      });
+
+      const splitterShape = new THREE.Shape();
+      splitterShape.moveTo(-0.98, 1.85); splitterShape.lineTo(0.98, 1.85);
+      splitterShape.quadraticCurveTo(1.02, 2.26, 0.56, 2.34); splitterShape.lineTo(-0.56, 2.34);
+      splitterShape.quadraticCurveTo(-1.02, 2.26, -0.98, 1.85);
+      const splitterGeo = new THREE.ExtrudeGeometry(splitterShape, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+      splitterGeo.rotateX(Math.PI / 2);
+      const splitter = new THREE.Mesh(splitterGeo, carbonMat); splitter.position.y = 0.26; carBodyTilt.add(splitter);
+
+      const hoodProfile = new THREE.Shape();
+      hoodProfile.moveTo(0.68, 0.34); hoodProfile.lineTo(2.26, 0.34);
+      hoodProfile.quadraticCurveTo(2.33, 0.44, 2.25, 0.55);
+      hoodProfile.bezierCurveTo(2.02, 0.72, 1.48, 0.90, 0.72, 0.96); hoodProfile.closePath();
+      const hoodGeo = new THREE.ExtrudeGeometry(hoodProfile, {
+        depth: 1.06, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.05, bevelSegments: 4, curveSegments: 18
+      });
+      hoodGeo.translate(0, 0, -0.53); hoodGeo.rotateY(-Math.PI / 2);
+      const hoodMesh = new THREE.Mesh(hoodGeo, bodyPearl);
+      hoodMesh.castShadow = true; hoodMesh.receiveShadow = true; carBodyTilt.add(hoodMesh);
+
+      const hoodSpine = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.05, 1.54), bodySilverAccent);
+      hoodSpine.position.set(0, 0.78, 1.48); hoodSpine.rotation.x = 0.24; carBodyTilt.add(hoodSpine);
+
+      // Chrome C-Line side intakes, vents, door handles & side mirrors
+      [-1, 1].forEach((s) => {
+        const cCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(s * 1.03, 0.92, 0.50), new THREE.Vector3(s * 1.045, 0.96, 0.02),
+          new THREE.Vector3(s * 1.07, 0.98, -0.34), new THREE.Vector3(s * 1.11, 0.74, -0.64),
+          new THREE.Vector3(s * 1.09, 0.42, -0.44), new THREE.Vector3(s * 1.05, 0.27, 0.06),
+          new THREE.Vector3(s * 1.03, 0.27, 0.62)
+        ]);
+        carBodyTilt.add(new THREE.Mesh(new THREE.TubeGeometry(cCurve, 26, 0.032, 8, false), chromeMat));
+
+        const intakeShape = new THREE.Shape();
+        intakeShape.moveTo(0.45, 0.30); intakeShape.lineTo(-0.46, 0.30);
+        intakeShape.quadraticCurveTo(-0.62, 0.62, -0.44, 0.93);
+        intakeShape.quadraticCurveTo(0.05, 0.94, 0.46, 0.89); intakeShape.closePath();
+        const intakeGeo = new THREE.ExtrudeGeometry(intakeShape, { depth: 0.05, bevelEnabled: false });
+        intakeGeo.rotateY(-Math.PI / 2);
+        const intakeBacking = new THREE.Mesh(intakeGeo, carbonMat);
+        intakeBacking.position.set(s * (s > 0 ? 1.04 : 0.99), 0, 0); carBodyTilt.add(intakeBacking);
+
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.48, 0.26), honeycombMat);
+        vent.position.set(s * 1.045, 0.64, -0.42); carBodyTilt.add(vent);
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.24), chromeMat);
+        handle.position.set(s * 1.055, 0.79, 0.02); carBodyTilt.add(handle);
+
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 0.20, 8), carbonMat);
+        stalk.position.set(s * 0.98, 0.97, 0.64); stalk.rotation.z = s * -0.58; carBodyTilt.add(stalk);
+        const mirrorCap = new THREE.Mesh(new THREE.SphereGeometry(0.10, 12, 10), bodyPearl);
+        mirrorCap.scale.set(1.3, 0.72, 1.05); mirrorCap.position.set(s * 1.11, 1.03, 0.62); mirrorCap.castShadow = true; carBodyTilt.add(mirrorCap);
+        const mirrorGlass = new THREE.Mesh(new THREE.CircleGeometry(0.075, 12), chromeMat);
+        mirrorGlass.rotation.y = Math.PI; mirrorGlass.position.set(s * 1.11, 1.03, 0.515); carBodyTilt.add(mirrorGlass);
+      });
+
+      const fuelRing = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.015, 8, 18), chromeMat);
+      fuelRing.rotation.y = Math.PI / 2; fuelRing.position.set(-1.12, 1.02, -0.96); carBodyTilt.add(fuelRing);
+      const fuelCenter = new THREE.Mesh(new THREE.CircleGeometry(0.068, 16), matteBlackMat);
+      fuelCenter.rotation.y = -Math.PI / 2; fuelCenter.position.set(-1.115, 1.02, -0.96); carBodyTilt.add(fuelCenter);
+
+      // Iconic Chrome Horseshoe Grille + EB Emblem
+      const hsOuter = new THREE.Shape();
+      hsOuter.moveTo(-0.22, 0.27); hsOuter.lineTo(0.22, 0.27);
+      hsOuter.quadraticCurveTo(0.31, 0.44, 0.27, 0.62);
+      hsOuter.absarc(0, 0.59, 0.27, 0.1, Math.PI - 0.1, false);
+      hsOuter.quadraticCurveTo(-0.31, 0.44, -0.22, 0.27);
+      const hsHole = new THREE.Path();
+      hsHole.moveTo(-0.17, 0.32); hsHole.lineTo(0.17, 0.32);
+      hsHole.quadraticCurveTo(0.25, 0.45, 0.22, 0.59);
+      hsHole.absarc(0, 0.58, 0.215, 0.08, Math.PI - 0.08, false);
+      hsHole.quadraticCurveTo(-0.25, 0.45, -0.17, 0.32);
+      hsOuter.holes.push(hsHole);
+      const hsFrame = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(hsOuter, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 3, curveSegments: 16 }),
+        chromeMat
+      );
+      hsFrame.position.set(0, 0, 2.275); carBodyTilt.add(hsFrame);
+
+      const hsBackShape = new THREE.Shape();
+      hsBackShape.moveTo(-0.20, 0.29); hsBackShape.lineTo(0.20, 0.29);
+      hsBackShape.absarc(0, 0.58, 0.23, -0.15, Math.PI + 0.15, false); hsBackShape.closePath();
+      const hsMesh = new THREE.Mesh(new THREE.ShapeGeometry(hsBackShape, 18), honeycombMat);
+      hsMesh.position.set(0, 0, 2.305); carBodyTilt.add(hsMesh);
+
+      const ebFront = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.082), new THREE.MeshBasicMaterial({ map: ebTex, transparent: true }));
+      ebFront.position.set(0, 0.805, 2.38); ebFront.rotation.x = -0.14; carBodyTilt.add(ebFront);
+
+      [-0.68, 0.68].forEach((ix) => {
+        const intakeBox = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.22, 0.14), honeycombMat);
+        intakeBox.position.set(ix, 0.36, 2.24); intakeBox.rotation.y = ix > 0 ? 0.16 : -0.16; carBodyTilt.add(intakeBox);
+        const rimTop = new THREE.Mesh(new THREE.BoxGeometry(0.69, 0.035, 0.16), carbonMat);
+        rimTop.position.set(ix, 0.47, 2.24); rimTop.rotation.y = ix > 0 ? 0.16 : -0.16; carBodyTilt.add(rimTop);
+      });
+
+      // Quad-projector headlights + DRL + rain/snow beams
+      const drlMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      const projectorMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+      const headlightBeams = [];
+      [-1, 1].forEach((side) => {
+        const hlGroup = new THREE.Group();
+        hlGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.145, 0.22), matteBlackMat));
+        [-0.12, 0.08].forEach((px) => {
+          const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 12), chromeMat);
+          bezel.rotation.x = Math.PI / 2; bezel.position.set(px, 0.01, 0.095); hlGroup.add(bezel);
+          const lens = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), projectorMat);
+          lens.position.set(px, 0.01, 0.105); hlGroup.add(lens);
+        });
+        const drl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.024, 0.04), drlMat);
+        drl.position.set(0, -0.052, 0.115); hlGroup.add(drl);
+        const glassCover = new THREE.Mesh(
+          new THREE.BoxGeometry(0.47, 0.155, 0.04),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, roughness: 0.08 })
         );
-        flame.rotation.x = -Math.PI / 2;
-        flame.position.set(fx, 0.56, -3.55);
-        flame.visible = false;
-        carGroup.add(flame);
-        nosFlames.push(flame);
+        glassCover.position.set(0, 0, 0.115); hlGroup.add(glassCover);
+        hlGroup.position.set(side * 0.72, 0.65, 2.09);
+        hlGroup.rotation.y = side * 0.22; hlGroup.rotation.x = 0.22;
+        carBodyTilt.add(hlGroup);
+
+        const beam = new THREE.Mesh(
+          new THREE.ConeGeometry(1.15, 7.2, 14, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+        );
+        beam.rotation.x = -Math.PI / 2; beam.position.set(side * 0.72, 0.56, 5.7); beam.visible = false;
+        carBodyTilt.add(beam); headlightBeams.push(beam);
       });
+
+      // Open-Top Grand Sport Vitesse Cockpit
+      const cockpitFloor = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.16, 1.38), leatherDark);
+      cockpitFloor.position.set(0, 0.34, 0.04); carBodyTilt.add(cockpitFloor);
+      const consoleTunnel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 1.24), carbonMat);
+      consoleTunnel.position.set(0, 0.56, 0.08); carBodyTilt.add(consoleTunnel);
+      const consoleTrim = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.90), chromeMat);
+      consoleTrim.position.set(0, 0.75, 0.16); carBodyTilt.add(consoleTrim);
+      const dashCowl = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.34, 0.56), leatherDark);
+      dashCowl.position.set(0, 0.80, 0.56); carBodyTilt.add(dashCowl);
+      const gaugeScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.12), new THREE.MeshBasicMaterial({ map: dashTex }));
+      gaugeScreen.position.set(0.35, 0.90, 0.275); gaugeScreen.rotation.y = Math.PI; carBodyTilt.add(gaugeScreen);
+
+      const steeringWheelPivot = new THREE.Group();
+      const swCol = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.26, 8), carbonMat);
+      swCol.rotation.x = Math.PI / 2; swCol.position.z = 0.09; steeringWheelPivot.add(swCol);
+      steeringWheelPivot.add(new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.02, 8, 22), leatherDark));
+      const swTopMark = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.04, 0.04), redAccentMat);
+      swTopMark.position.y = 0.145; steeringWheelPivot.add(swTopMark);
+      steeringWheelPivot.add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.03, 0.015), chromeMat));
+      steeringWheelPivot.position.set(0.35, 0.88, 0.16); steeringWheelPivot.rotation.x = -0.35;
+      carBodyTilt.add(steeringWheelPivot);
+
+      [-0.36, 0.36].forEach((sx) => {
+        const seat = new THREE.Group();
+        const cush = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.48), leatherDark); cush.position.set(0, 0.46, 0.02); seat.add(cush);
+        const back = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.62, 0.12), leatherDark); back.position.set(0, 0.78, -0.22); back.rotation.x = -0.22; seat.add(back);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.50, 0.135), leatherTrim); stripe.position.set(0, 0.79, -0.22); stripe.rotation.x = -0.22; seat.add(stripe);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.11), leatherDark); head.position.set(0, 1.12, -0.31); seat.add(head);
+        seat.position.x = sx; carBodyTilt.add(seat);
+      });
+
+      const wsGlass = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.18, 1.32, 0.58, 24, 1, true, -0.64, 1.28),
+        makeEnvStdMat({ color: 0x0b1727, transparent: true, opacity: 0.62, roughness: 0.08, metalness: 0.35, side: THREE.DoubleSide, envMapIntensity: 1.4 })
+      );
+      wsGlass.scale.set(0.95, 1.0, 0.72); wsGlass.position.set(0, 1.08, -0.10); wsGlass.rotation.x = -0.78;
+      carBodyTilt.add(wsGlass);
+
+      carBodyTilt.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.74, 0.94, 0.56), new THREE.Vector3(-0.62, 1.25, 0.14),
+        new THREE.Vector3(0.0, 1.32, 0.24), new THREE.Vector3(0.62, 1.25, 0.14),
+        new THREE.Vector3(0.74, 0.94, 0.56)
+      ]), 24, 0.036, 8, false), carbonMat));
+
+      [-0.36, 0.36].forEach((rx) => {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.03, 8, 16, Math.PI), carbonMat);
+        hoop.position.set(rx, 1.12, -0.44); carBodyTilt.add(hoop);
+      });
+      carBodyTilt.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.62, 1.10, -0.46), new THREE.Vector3(0, 1.24, -0.44), new THREE.Vector3(0.62, 1.10, -0.46)
+      ]), 18, 0.028, 8, false), carbonMat));
+
+      // Twin chrome air intake scoops & exposed W16 engine bay
+      const nacelleShape = new THREE.Shape();
+      nacelleShape.moveTo(-2.12, 0.80); nacelleShape.lineTo(-0.50, 0.90);
+      nacelleShape.quadraticCurveTo(-0.50, 1.30, -0.68, 1.32);
+      nacelleShape.bezierCurveTo(-1.15, 1.32, -1.68, 1.14, -2.14, 0.90); nacelleShape.closePath();
+      const nacelleGeo = new THREE.ExtrudeGeometry(nacelleShape, {
+        depth: 0.28, bevelEnabled: true, bevelThickness: 0.055, bevelSize: 0.045, bevelSegments: 3, curveSegments: 16
+      });
+      nacelleGeo.translate(0, 0, -0.14); nacelleGeo.rotateY(-Math.PI / 2);
+
+      [-0.41, 0.41].forEach((nx) => {
+        const nac = new THREE.Mesh(nacelleGeo, bodyPearl); nac.position.x = nx; nac.castShadow = true; carBodyTilt.add(nac);
+        const lip = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.03, 10, 18, Math.PI), chromeMat);
+        lip.position.set(nx, 1.16, -0.50); carBodyTilt.add(lip);
+        const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.135, 16), honeycombMat);
+        mouth.position.set(nx, 1.16, -0.51); carBodyTilt.add(mouth);
+        const lipBase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.036, 0.08), chromeMat);
+        lipBase.position.set(nx, 1.07, -0.50); carBodyTilt.add(lipBase);
+      });
+
+      const engDeck = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.26, 1.66), matteBlackMat);
+      engDeck.position.set(0, 0.86, -1.34); carBodyTilt.add(engDeck);
+      [-0.17, 0.17].forEach((bx) => {
+        const plenum = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 1.15, 12), chromeMat);
+        plenum.rotation.x = Math.PI / 2; plenum.position.set(bx, 1.03, -1.24); carBodyTilt.add(plenum);
+        for (let ci = 0; ci < 4; ci++) {
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.05, 0.09), redAccentMat);
+          rib.position.set(bx, 1.06, -0.84 - ci * 0.25); carBodyTilt.add(rib);
+        }
+      });
+      const rearDeckSlope = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.22, 0.62), bodyPearl);
+      rearDeckSlope.position.set(0, 0.84, -1.98); rearDeckSlope.rotation.x = -0.18; carBodyTilt.add(rearDeckSlope);
+
+      // Active hydraulic rear wing (airbrake)
+      const wing = new THREE.Group();
+      const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.065, 0.42), carbonMat);
+      wingBlade.castShadow = true; wing.add(wingBlade);
+      const wingTopLip = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.02, 0.06), bodyPearl);
+      wingTopLip.position.set(0, 0.04, -0.18); wing.add(wingTopLip);
+      [-0.78, 0.78].forEach((epx) => {
+        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.14, 0.44), carbonMat);
+        ep.position.set(epx, 0.02, 0); wing.add(ep);
+      });
+      const wingStruts = [];
+      [-0.44, 0.44].forEach((sx) => {
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.50, 8), chromeMat);
+        strut.position.set(sx, 0.84, -2.02); carBodyTilt.add(strut); wingStruts.push(strut);
+      });
+      wing.position.set(0, 0.96, -2.04); carBodyTilt.add(wing);
+
+      // Rear fascia, 4 circular LED taillights, diffuser & exhaust
+      const rearFascia = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.50, 0.18), carbonMat);
+      rearFascia.position.set(0, 0.62, -2.23); carBodyTilt.add(rearFascia);
+      const brakeLightMat = new THREE.MeshBasicMaterial({ color: 0xff1f1f });
+      const tailRingMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+      [-0.72, -0.44, 0.44, 0.72].forEach((tx) => {
+        const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.018, 8, 16), chromeMat);
+        bezel.position.set(tx, 0.69, -2.325); carBodyTilt.add(bezel);
+        const outer = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 8, 16), tailRingMat);
+        outer.position.set(tx, 0.69, -2.33); carBodyTilt.add(outer);
+        const core = new THREE.Mesh(new THREE.CircleGeometry(0.068, 14), brakeLightMat);
+        core.rotation.y = Math.PI; core.position.set(tx, 0.69, -2.332); carBodyTilt.add(core);
+      });
+      const ebRear = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.09), new THREE.MeshBasicMaterial({ map: ebTex, transparent: true }));
+      ebRear.rotation.y = Math.PI; ebRear.position.set(0, 0.72, -2.33); carBodyTilt.add(ebRear);
+      const rearPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.115), new THREE.MeshBasicMaterial({ map: plateTex }));
+      rearPlate.rotation.y = Math.PI; rearPlate.position.set(0, 0.56, -2.33); carBodyTilt.add(rearPlate);
+
+      const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.24, 0.34), matteBlackMat);
+      diffuser.position.set(0, 0.30, -2.18); carBodyTilt.add(diffuser);
+      [-0.64, -0.38, 0.38, 0.64].forEach((fx) => {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.22, 0.36), carbonMat);
+        fin.position.set(fx, 0.28, -2.20); carBodyTilt.add(fin);
+      });
+      const exHousing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.20), chromeMat);
+      exHousing.position.set(0, 0.34, -2.28); carBodyTilt.add(exHousing);
+      [-0.14, 0.14].forEach((ex) => {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.24, 12), matteBlackMat);
+        pipe.rotation.x = Math.PI / 2; pipe.position.set(ex, 0.34, -2.29); carBodyTilt.add(pipe);
+      });
+
+      // HD 10-spoke wheels, tires, ceramic discs & calipers
+      const wheels = [];
+      const frontSteerPivots = [];
+      const brakeDiscMat = new THREE.MeshStandardMaterial({
+        map: brakeDiscTex, roughness: 0.34, metalness: 0.72, side: THREE.DoubleSide
+      });
+
+      function createHDWheel(wx, wz, isFront) {
+        const tireR = 0.42;
+        const tireW = isFront ? 0.28 : 0.34;
+        const outSide = wx > 0 ? 1 : -1;
+
+        const pivot = new THREE.Group();
+        pivot.position.set(wx, tireR, wz);
+        carGroup.add(pivot);
+        if (isFront) frontSteerPivots.push(pivot);
+
+        const wheelSpin = new THREE.Group();
+        pivot.add(wheelSpin);
+        wheels.push(wheelSpin);
+
+        // Tire tread barrel + rounded inner/outer sidewalls
+        const tire = new THREE.Mesh(new THREE.CylinderGeometry(tireR, tireR, tireW, 28), tireMat);
+        tire.rotation.z = Math.PI / 2;
+        tire.castShadow = true;
+        tire.receiveShadow = true;
+        wheelSpin.add(tire);
+
+        [-1, 1].forEach((s) => {
+          const sw = new THREE.Mesh(new THREE.TorusGeometry(0.352, 0.068, 10, 28), tireMat);
+          sw.rotation.y = Math.PI / 2;
+          sw.position.x = s * (tireW / 2 - 0.052);
+          wheelSpin.add(sw);
+        });
+
+        // Inner dark barrel & outer alloy rim lip
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.285, tireW - 0.04, 24, 1, true), matteBlackMat);
+        barrel.rotation.z = Math.PI / 2;
+        wheelSpin.add(barrel);
+
+        const rimLip = new THREE.Mesh(new THREE.TorusGeometry(0.292, 0.022, 8, 28), rimAlloyMat);
+        rimLip.rotation.y = Math.PI / 2;
+        rimLip.position.x = outSide * (tireW / 2 - 0.028);
+        wheelSpin.add(rimLip);
+
+        // 10 twin-spoke alloy spokes (5 pairs)
+        for (let i = 0; i < 5; i++) {
+          const baseAng = (i / 5) * Math.PI * 2;
+          [-0.085, 0.085].forEach((off) => {
+            const ang = baseAng + off;
+            const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.23, 0.024), rimAlloyMat);
+            spoke.position.set(outSide * (tireW / 2 - 0.036), Math.cos(ang) * 0.175, Math.sin(ang) * 0.175);
+            spoke.rotation.x = ang;
+            wheelSpin.add(spoke);
+          });
+        }
+
+        // Center hub & red Bugatti cap
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.092, 0.08, 16), chromeMat);
+        hub.rotation.z = Math.PI / 2;
+        hub.position.x = outSide * (tireW / 2 - 0.042);
+        wheelSpin.add(hub);
+
+        const cap = new THREE.Mesh(new THREE.CircleGeometry(0.045, 14), redAccentMat);
+        cap.rotation.y = outSide > 0 ? Math.PI / 2 : -Math.PI / 2;
+        cap.position.x = outSide * (tireW / 2 + 0.002);
+        wheelSpin.add(cap);
+
+        // Drilled ceramic brake disc (rotates with wheel)
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(0.255, 22), brakeDiscMat);
+        disc.rotation.y = Math.PI / 2;
+        disc.position.x = outSide * (tireW / 2 - 0.095);
+        wheelSpin.add(disc);
+
+        // Fixed blue brake caliper (attached to pivot so it stays stationary)
+        const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.18, 0.11), caliperMat);
+        caliper.position.set(outSide * (tireW / 2 - 0.085), 0.02, isFront ? -0.175 : 0.175);
+        pivot.add(caliper);
+      }
+
+      createHDWheel(0.88, 1.36, true);
+      createHDWheel(-0.88, 1.36, true);
+      createHDWheel(0.92, -1.36, false);
+      createHDWheel(-0.92, -1.36, false);
+
+      // Dual-layer NOS exhaust flames & cyan rear glow light
+      const nosFlames = [];
+      const flameOuterGeo = new THREE.ConeGeometry(0.095, 1.45, 12, 1, true);
+      flameOuterGeo.translate(0, 0.725, 0);
+      const flameInnerGeo = new THREE.ConeGeometry(0.052, 0.92, 10, 1, true);
+      flameInnerGeo.translate(0, 0.46, 0);
+      const flameOuterMat = new THREE.MeshBasicMaterial({
+        color: 0x0ea5e9, transparent: true, opacity: 0.85,
+        side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      const flameInnerMat = new THREE.MeshBasicMaterial({
+        color: 0xe0f2fe, transparent: true, opacity: 0.95,
+        side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      [-0.14, 0.14].forEach((ex) => {
+        const outerFlame = new THREE.Mesh(flameOuterGeo, flameOuterMat);
+        outerFlame.position.set(ex, 0.34, -2.40);
+        outerFlame.rotation.x = -Math.PI / 2;
+        outerFlame.visible = false;
+        carBodyTilt.add(outerFlame);
+        nosFlames.push(outerFlame);
+
+        const innerFlame = new THREE.Mesh(flameInnerGeo, flameInnerMat);
+        innerFlame.position.set(ex, 0.34, -2.40);
+        innerFlame.rotation.x = -Math.PI / 2;
+        innerFlame.visible = false;
+        carBodyTilt.add(innerFlame);
+        nosFlames.push(innerFlame);
+      });
+
+      const nosLight = new THREE.PointLight(0x38bdf8, 0, 14);
+      nosLight.position.set(0, 0.48, -3.1);
+      carBodyTilt.add(nosLight);
+
       vehicleGroup.add(carGroup);
 
-      // 10B. Classic Wooden Boat (Shown automatically in water)
+      // 10B. HD Classic Wooden Amphibian Boat
+      function createWoodPlankTex(base, line) {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = base; ctx.fillRect(0, 0, 256, 256);
+        ctx.fillStyle = line;
+        for (let y = 0; y < 256; y += 32) {
+          ctx.fillRect(0, y, 256, 3);
+          ctx.fillStyle = 'rgba(255,255,255,0.06)';
+          ctx.fillRect(0, y + 6, 256, 4);
+          ctx.fillStyle = line;
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+        t.encoding = THREE.sRGBEncoding;
+        return t;
+      }
+
       const boatGroup = new THREE.Group();
-      const woodMat = new THREE.MeshStandardMaterial({ color: 0xc29563, roughness: 0.72 });
-      const blueTrim = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
-      const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.85, 5.2), woodMat);
-      hull.position.y = 0.36; hull.castShadow = true; boatGroup.add(hull);
-      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.65, 1.8, 4), blueTrim);
-      bow.rotation.x = Math.PI / 2; bow.rotation.y = Math.PI / 4; bow.scale.set(1, 1, 0.55);
-      bow.position.set(0, 0.42, 3.0); boatGroup.add(bow);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.15, 1.7), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
-      cabin.position.set(0, 1.25, 0.4); boatGroup.add(cabin);
-      const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.65, 12), blueTrim);
-      funnel.position.set(0, 2.05, 0.4); boatGroup.add(funnel);
-      const funnelTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 12), redMat);
-      funnelTop.position.set(0, 2.38, 0.4); boatGroup.add(funnelTop);
-      // Red/White Lifebuoys
-      [-1.22, 1.22].forEach((bx) => {
-        const buoy = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.1, 8, 16), redMat);
-        buoy.rotation.y = Math.PI / 2; buoy.position.set(bx, 0.68, 0.5); boatGroup.add(buoy);
+      const woodMat = new THREE.MeshStandardMaterial({ map: createWoodPlankTex('#c29563', '#8b5e34'), roughness: 0.62, metalness: 0.06 });
+      const deckWoodMat = new THREE.MeshStandardMaterial({ map: createWoodPlankTex('#d6ad7c', '#9c6f44'), roughness: 0.72 });
+      const blueTrimMat = makeEnvStdMat({ color: 0x0284c7, roughness: 0.28, metalness: 0.28 });
+      const whiteCabinMat = makeEnvStdMat({ color: 0xf8fafc, roughness: 0.32, metalness: 0.12 });
+      const buoyRedMat = makeEnvStdMat({ color: 0xef4444, roughness: 0.38 });
+      const cabinGlassMat = makeEnvStdMat({ color: 0x0b1727, transparent: true, opacity: 0.72, roughness: 0.08, metalness: 0.5 });
+
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.74, 4.6), woodMat);
+      hull.position.set(0, 0.37, 0); hull.castShadow = true; hull.receiveShadow = true; boatGroup.add(hull);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.08, 4.46), deckWoodMat);
+      deck.position.set(0, 0.74, 0); boatGroup.add(deck);
+      const keel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 4.8), blueTrimMat);
+      keel.position.set(0, 0.05, 0.1); boatGroup.add(keel);
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(1.50, 1.65, 4), woodMat);
+      bow.rotation.x = Math.PI / 2; bow.rotation.y = Math.PI / 4; bow.scale.set(1, 1, 0.48); bow.position.set(0, 0.37, 3.08); bow.castShadow = true; boatGroup.add(bow);
+      const gunwale = new THREE.Mesh(new THREE.BoxGeometry(2.30, 0.16, 4.78), blueTrimMat);
+      gunwale.position.set(0, 0.75, 0); gunwale.castShadow = true; boatGroup.add(gunwale);
+
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.44, 1.08, 1.58), whiteCabinMat);
+      cabin.position.set(0, 1.26, 0.35); cabin.castShadow = true; boatGroup.add(cabin);
+      const frontWin = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.42, 0.06), cabinGlassMat);
+      frontWin.position.set(0, 1.38, 1.13); boatGroup.add(frontWin);
+      [-0.73, 0.73].forEach((wx) => {
+        const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.40, 1.02), cabinGlassMat);
+        sideWin.position.set(wx, 1.38, 0.35); boatGroup.add(sideWin);
       });
-      // Red Mast Flag
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
-      mast.position.set(0, 1.9, -1.9); boatGroup.add(mast);
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.65), new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }));
-      flag.position.set(0.5, 2.85, -1.9); boatGroup.add(flag);
+      const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.12, 1.76), blueTrimMat);
+      cabinRoof.position.set(0, 1.84, 0.35); cabinRoof.castShadow = true; boatGroup.add(cabinRoof);
+      // Navigation lights (port red, starboard green)
+      const portLight = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      portLight.position.set(-0.78, 1.94, 0.95); boatGroup.add(portLight);
+      const starLight = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+      starLight.position.set(0.78, 1.94, 0.95); boatGroup.add(starLight);
+
+      const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.50, 14), blueTrimMat);
+      chimney.position.set(0, 2.12, 0.35); chimney.castShadow = true; boatGroup.add(chimney);
+      const chimneyTop = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.13, 14), buoyRedMat);
+      chimneyTop.position.set(0, 2.39, 0.35); boatGroup.add(chimneyTop);
+
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.14, 0.72), buoyRedMat);
+      bench.position.set(0, 0.84, -0.82); boatGroup.add(bench);
+      const helmPivot = new THREE.Group();
+      helmPivot.add(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 8, 18), buoyRedMat));
+      for (let i = 0; i < 4; i++) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.52, 0.04), buoyRedMat);
+        sp.rotation.z = (i * Math.PI) / 4; helmPivot.add(sp);
+      }
+      helmPivot.position.set(0, 1.14, -1.24); boatGroup.add(helmPivot);
+
+      [-1.16, 1.16].forEach((bx) => {
+        const buoy = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.085, 10, 18), buoyRedMat);
+        buoy.rotation.y = Math.PI / 2; buoy.position.set(bx, 0.56, 0.4); boatGroup.add(buoy);
+        [0, Math.PI / 2, Math.PI, Math.PI * 1.5].forEach((sa) => {
+          const band = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.09, 6, 6, 0.35), whiteCabinMat);
+          band.rotation.y = Math.PI / 2; band.rotation.x = sa; band.position.set(bx, 0.56, 0.4); boatGroup.add(band);
+        });
+      });
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.7, 10), whiteCabinMat);
+      mast.position.set(0, 1.95, -1.75); boatGroup.add(mast);
+      const mastKnob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.75, roughness: 0.25 }));
+      mastKnob.position.set(0, 3.32, -1.75); boatGroup.add(mastKnob);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.58), new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }));
+      flag.position.set(0.49, 2.9, -1.75); boatGroup.add(flag);
       boatGroup.visible = false;
       vehicleGroup.add(boatGroup);
 
       // Vehicle Physics State
+      vehicleGroup.rotation.order = 'YXZ';
+      carBodyTilt.rotation.order = 'YXZ';
+      boatGroup.rotation.order = 'YXZ';
+
       const vehicle = {
-        x: 0, y: 0.12, z: 6,
-        heading: Math.PI, // Facing North toward Project & Plaza
-        speed: 0,
-        nos: 100,
-        inWater: false,
-        onBridge: false
+        x: 0, y: 0.12, z: 6, vx: 0, vz: 0, heading: Math.PI,
+        yawRate: 0, steerAngle: 0, speed: 0, prevVFwd: 0,
+        gear: 1, rpm: 0.18, shiftTimer: 0, longG: 0, latG: 0,
+        slipAngle: 0, driftIntensity: 0,
+        bodyPitch: 0, pitchVel: 0, bodyRoll: 0, rollVel: 0, bounceY: 0, bounceVel: 0,
+        rampPitch: 0, rampRoll: 0, camShake: 0, skidAccum: 0, smokeAccum: 0,
+        surface: 'asphalt', nos: 100, inWater: false, onBridge: false
       };
+
+      const GEAR_THRESHOLDS_KMH = [0, 56, 98, 142, 188, 236, 288, 460];
+
+      function getGroundSurface(x, z) {
+        if (vehicle.onBridge) return 'bridge';
+        if (vehicle.inWater) return 'water';
+        if (Math.hypot(x, z) < 13.4) return 'asphalt';
+        if (Math.abs(x) < 4.2 && z > -53 && z < 52) return 'asphalt';
+        if (Math.abs(z) < 4.0 && x > -48 && x < 16) return 'asphalt';
+        const dx = x + 24, dz = z + 18, c = Math.cos(-0.96), s = Math.sin(-0.96);
+        const lx = dx * c - dz * s, lz = dx * s + dz * c;
+        if (Math.abs(lx) < 3.6 && Math.abs(lz) < 21.2) return 'asphalt';
+        if (Math.hypot(x, z + 54) < 19.5) return 'asphalt';
+        if (Math.hypot(x - SKILL_ARENA.cx, z - SKILL_ARENA.cz) < SKILL_ARENA.r + 0.6) return 'asphalt';
+        if (Math.hypot(x, z - 54) < 11.2) return 'asphalt';
+        if (Math.hypot(x - 61, z) < 7.5) return 'asphalt';
+        return 'grass';
+      }
+
+      function getBridgeSlopeX(x) {
+        if (x >= BRIDGE_X1 - BRIDGE_RAMP_LEN && x < BRIDGE_X1) return BRIDGE_Y / BRIDGE_RAMP_LEN;
+        if (x > BRIDGE_X2 && x <= BRIDGE_X2 + BRIDGE_RAMP_LEN) return -BRIDGE_Y / BRIDGE_RAMP_LEN;
+        return 0;
+      }
+
+      function getZoneLabel(x, z) {
+        if (vehicle.onBridge) return 'Jembatan Gantung Hijau';
+        if (vehicle.inWater) return Math.hypot(x - LAGOON.cx, z - LAGOON.cz) < LAGOON.r ? 'Laguna Es (Mode Kapal)' : 'Sungai Biru Laut (Mode Kapal)';
+        if (Math.hypot(x, z + 54) < 20) return 'Zona Khusus Project';
+        if (Math.hypot(x - SKILL_ARENA.cx, z - SKILL_ARENA.cz) < SKILL_ARENA.r + 4) return 'Zona Khusus Skill Vulkanik';
+        if (Math.hypot(x, z - 54) < 15) return 'Paviliun Sertifikat';
+        if (Math.hypot(x + 46, z - 14) < 14) return 'Bengkel Bagas';
+        return 'Start Plaza • Klik untuk Profil';
+      }
+
+      // Pooled FX & skid marks
+      const MAX_FX = 96, fxPool = []; let fxCursor = 0;
+      const fxGeo = new THREE.SphereGeometry(0.28, 7, 6);
+      for (let i = 0; i < MAX_FX; i++) {
+        const m = new THREE.Mesh(fxGeo, new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0, depthWrite: false }));
+        m.visible = false; scene.add(m);
+        fxPool.push({ mesh: m, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, grow: 1, baseOpacity: 0.45 });
+      }
+      function spawnFX(x, y, z, vx, vy, vz, colorHex, scale, maxLife, grow, baseOpacity) {
+        const p = fxPool[fxCursor]; fxCursor = (fxCursor + 1) % MAX_FX;
+        p.mesh.position.set(x, y, z); p.mesh.scale.setScalar(scale);
+        p.mesh.material.color.setHex(colorHex); p.mesh.material.opacity = baseOpacity; p.mesh.visible = true;
+        p.vx = vx; p.vy = vy; p.vz = vz; p.life = maxLife; p.maxLife = maxLife; p.grow = grow; p.baseOpacity = baseOpacity;
+      }
+
+      const MAX_SKIDS = 120, skidPool = []; let skidCursor = 0;
+      const skidGeo = new THREE.BoxGeometry(0.32, 0.025, 0.96);
+      for (let i = 0; i < MAX_SKIDS; i++) {
+        const m = new THREE.Mesh(skidGeo, new THREE.MeshBasicMaterial({ color: 0x0b0f17, transparent: true, opacity: 0, depthWrite: false }));
+        m.rotation.order = 'YXZ'; m.visible = false; scene.add(m);
+        skidPool.push({ mesh: m, life: 0, maxLife: 9.0 });
+      }
+      function spawnSkid(x, y, z, heading, pitch, roll, alpha, tintHex) {
+        const s = skidPool[skidCursor]; skidCursor = (skidCursor + 1) % MAX_SKIDS;
+        s.mesh.position.set(x, y, z); s.mesh.rotation.set(pitch, heading, roll);
+        s.mesh.material.color.setHex(tintHex); s.mesh.material.opacity = alpha; s.mesh.visible = true; s.life = s.maxLife;
+      }
+
+      function clearVehicleMotion() {
+        vehicle.vx = 0; vehicle.vz = 0; vehicle.speed = 0; vehicle.prevVFwd = 0;
+        vehicle.yawRate = 0; vehicle.steerAngle = 0; vehicle.gear = 1; vehicle.rpm = 0.18; vehicle.shiftTimer = 0;
+        vehicle.longG = 0; vehicle.latG = 0; vehicle.slipAngle = 0; vehicle.driftIntensity = 0;
+        vehicle.bodyPitch = 0; vehicle.pitchVel = 0; vehicle.bodyRoll = 0; vehicle.rollVel = 0;
+        vehicle.bounceY = 0; vehicle.bounceVel = 0; vehicle.rampPitch = 0; vehicle.rampRoll = 0; vehicle.camShake = 0;
+      }
 
       // =========================================================================
       // 11. WEATHER & INPUT (KEYBOARD + 360° ANALOG JOYSTICK)
       // =========================================================================
       const weatherModes = [
-        { name: '☀️ Cerah', bg: 0x87ceeb, fog: 0.0042, sun: 1.35 },
+        { name: '☀️ Cerah', bg: 0x87ceeb, fog: 0.0042, sun: 1.32 },
         { name: '🌧️ Hujan', bg: 0x334155, fog: 0.011, sun: 0.65 },
         { name: '❄️ Salju', bg: 0xcbd5e1, fog: 0.009, sun: 0.95 }
       ];
@@ -1326,6 +2360,9 @@
         scene.fog.color.setHex(w.bg);
         scene.fog.density = w.fog;
         sunLight.intensity = w.sun;
+        weatherPoints.visible = weatherIdx > 0;
+        weatherMat.color.setHex(weatherIdx === 1 ? 0xbae6fd : 0xffffff);
+        weatherMat.size = weatherIdx === 1 ? 0.24 : 0.48;
         e.currentTarget.textContent = w.name;
       });
 
@@ -1344,26 +2381,20 @@
       const joyKnob = document.getElementById('joystick-knob');
       const joyReadout = document.getElementById('joy-readout');
       const joyArrows = {
-        up: document.getElementById('ja-up'),
-        down: document.getElementById('ja-down'),
-        left: document.getElementById('ja-left'),
-        right: document.getElementById('ja-right')
+        up: document.getElementById('ja-up'), down: document.getElementById('ja-down'),
+        left: document.getElementById('ja-left'), right: document.getElementById('ja-right')
       };
 
       let joyPointerId = null;
       function updateJoy(cx, cy) {
         const rect = joyZone.getBoundingClientRect();
-        const ox = cx - (rect.left + rect.width / 2);
-        const oy = cy - (rect.top + rect.height / 2);
+        const ox = cx - (rect.left + rect.width / 2), oy = cy - (rect.top + rect.height / 2);
         const maxR = rect.width * 0.36;
-        const dist = Math.hypot(ox, oy);
-        const cl = Math.min(dist, maxR);
-        const ang = Math.atan2(oy, ox);
+        const dist = Math.hypot(ox, oy), cl = Math.min(dist, maxR), ang = Math.atan2(oy, ox);
         const nx = dist > 2 ? (Math.cos(ang) * cl) / maxR : 0;
         const ny = dist > 2 ? (Math.sin(ang) * cl) / maxR : 0;
-        touchState.joyX = nx;
-        touchState.joyY = -ny;
-        joyKnob.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+        touchState.joyX = nx; touchState.joyY = -ny;
+        joyKnob.style.transform = 'translate(' + (nx * maxR) + 'px, ' + (ny * maxR) + 'px)';
         joyArrows.up.classList.toggle('lit', touchState.joyY > 0.25);
         joyArrows.down.classList.toggle('lit', touchState.joyY < -0.25);
         joyArrows.left.classList.toggle('lit', touchState.joyX < -0.25);
@@ -1371,18 +2402,13 @@
         joyReadout.textContent = touchState.joyY > 0.2 ? 'Gas ▲' : (touchState.joyY < -0.2 ? 'Mundur ▼' : 'Siap');
       }
       joyZone.addEventListener('pointerdown', (e) => {
-        joyPointerId = e.pointerId;
-        touchState.active = true;
-        joyZone.setPointerCapture(e.pointerId);
-        updateJoy(e.clientX, e.clientY);
+        joyPointerId = e.pointerId; touchState.active = true;
+        joyZone.setPointerCapture(e.pointerId); updateJoy(e.clientX, e.clientY);
       });
-      joyZone.addEventListener('pointermove', (e) => {
-        if (e.pointerId === joyPointerId) updateJoy(e.clientX, e.clientY);
-      });
+      joyZone.addEventListener('pointermove', (e) => { if (e.pointerId === joyPointerId) updateJoy(e.clientX, e.clientY); });
       const resetJoy = (e) => {
         if (e.pointerId !== joyPointerId) return;
-        joyPointerId = null; touchState.active = false;
-        touchState.joyX = 0; touchState.joyY = 0;
+        joyPointerId = null; touchState.active = false; touchState.joyX = 0; touchState.joyY = 0;
         joyKnob.style.transform = 'translate(0px, 0px)';
         Object.values(joyArrows).forEach((el) => el.classList.remove('lit'));
         joyReadout.textContent = 'Siap';
@@ -1395,16 +2421,17 @@
       nosBtn.addEventListener('pointerdown', () => { touchState.nos = true; });
       nosBtn.addEventListener('pointerup', () => { touchState.nos = false; });
       nosBtn.addEventListener('pointerleave', () => { touchState.nos = false; });
+      nosBtn.addEventListener('pointercancel', () => { touchState.nos = false; });
       driftBtn.addEventListener('pointerdown', () => { touchState.drift = true; });
       driftBtn.addEventListener('pointerup', () => { touchState.drift = false; });
       driftBtn.addEventListener('pointerleave', () => { touchState.drift = false; });
+      driftBtn.addEventListener('pointercancel', () => { touchState.drift = false; });
 
       document.getElementById('analog-toggle-btn').addEventListener('click', () => {
         joyZone.classList.toggle('hidden');
         document.getElementById('touch-actions').classList.toggle('hidden');
       });
 
-      // Click directly on any 3D circular pad to open its content
       const raycaster = new THREE.Raycaster();
       const pointerNDC = new THREE.Vector2();
       let downX = 0, downY = 0;
@@ -1412,81 +2439,67 @@
       renderer.domElement.addEventListener('pointerup', (e) => {
         if (!gameStarted || isModalOpen) return;
         if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
-        pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
-        pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        const sz = getViewSize();
+        pointerNDC.x = (e.clientX / sz.w) * 2 - 1;
+        pointerNDC.y = -(e.clientY / sz.h) * 2 + 1;
         raycaster.setFromCamera(pointerNDC, camera);
         const hits = raycaster.intersectObjects(padHitTargets, false);
         if (hits.length > 0 && hits[0].object.userData.pad) hits[0].object.userData.pad.onActivate();
       });
 
       // =========================================================================
-      // 12. MODALS (PROJECT, ALL PROJECTS, SKILL, CERTIFICATE, PROFILE)
+      // 12. MODALS
       // =========================================================================
       const infoModal = document.getElementById('info-modal');
       const modalIcon = document.getElementById('modal-icon');
       const modalTitle = document.getElementById('modal-title');
       const modalSubtitle = document.getElementById('modal-subtitle');
       const modalBody = document.getElementById('modal-body');
-      let gameStarted = false;
-      let isModalOpen = false;
-      let activePad = null;
-      let lastAutoPad = null;
+      let gameStarted = false, isModalOpen = false, activePad = null, lastAutoPad = null;
 
       function openModal(icon, title, subtitle, html) {
-        vehicle.speed *= 0.15;
+        vehicle.vx *= 0.1; vehicle.vz *= 0.1; vehicle.speed *= 0.1; vehicle.yawRate = 0;
         Object.keys(keys).forEach((k) => { keys[k] = false; });
         touchState.nos = false; touchState.drift = false;
         isModalOpen = true;
-        modalIcon.textContent = icon;
-        modalTitle.textContent = title;
-        modalSubtitle.textContent = subtitle;
+        modalIcon.textContent = icon; modalTitle.textContent = title; modalSubtitle.textContent = subtitle;
         modalBody.innerHTML = html;
-        infoModal.classList.remove('hidden');
-        infoModal.classList.add('flex');
+        infoModal.classList.remove('hidden'); infoModal.classList.add('flex');
         sound.playChime();
       }
       function closeModal() {
         isModalOpen = false;
-        infoModal.classList.add('hidden');
-        infoModal.classList.remove('flex');
+        infoModal.classList.add('hidden'); infoModal.classList.remove('flex');
       }
       document.getElementById('modal-close').addEventListener('click', closeModal);
       infoModal.addEventListener('click', (e) => { if (e.target === infoModal) closeModal(); });
 
       function openProjectModal(proj) {
-        const tags = proj.tech.map((t) => `<span class="px-2.5 py-1 rounded-full bg-slate-800 border border-white/15 text-xs font-semibold text-sky-300">${t}</span>`).join('');
-        const stats = proj.stats.map((s) => `<div class="rounded-xl bg-slate-800/75 p-2.5 text-center border border-white/10 font-bold text-white text-xs">${s}</div>`).join('');
-        openModal('🏠', proj.title, proj.category, `
-          <div class="rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-lg">
-            <canvas id="modal-proj-canvas" width="640" height="400" class="w-full h-auto block"></canvas>
-          </div>
-          <div class="rounded-2xl p-4 border border-white/10" style="background: linear-gradient(135deg, ${proj.color}33, rgba(15,23,42,0.85));">
-            <p class="leading-relaxed text-slate-100">${proj.desc}</p>
-          </div>
-          <div class="grid grid-cols-3 gap-2">${stats}</div>
-          <div class="flex flex-wrap gap-2">${tags}</div>
-          <button id="btn-back-all-proj" class="glass-btn w-full py-2.5 rounded-xl font-bold text-xs text-sky-300">← Lihat Semua Portfolio Project</button>
-        `);
+        const tags = proj.tech.map((t) => '<span class="px-2.5 py-1 rounded-full bg-slate-800 border border-white/15 text-xs font-semibold text-sky-300">' + t + '</span>').join('');
+        const stats = proj.stats.map((s) => '<div class="rounded-xl bg-slate-800/75 p-2.5 text-center border border-white/10 font-bold text-white text-xs">' + s + '</div>').join('');
+        openModal('🏠', proj.title, proj.category,
+          '<div class="rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-lg">' +
+          '<canvas id="modal-proj-canvas" width="640" height="400" class="w-full h-auto block"></canvas></div>' +
+          '<div class="rounded-2xl p-4 border border-white/10" style="background: linear-gradient(135deg, ' + proj.color + '33, rgba(15,23,42,0.85));">' +
+          '<p class="leading-relaxed text-slate-100">' + proj.desc + '</p></div>' +
+          '<div class="grid grid-cols-3 gap-2">' + stats + '</div>' +
+          '<div class="flex flex-wrap gap-2">' + tags + '</div>' +
+          '<button id="btn-back-all-proj" class="glass-btn w-full py-2.5 rounded-xl font-bold text-xs text-sky-300">← Lihat Semua Portfolio Project</button>'
+        );
         const pc = document.getElementById('modal-proj-canvas');
         if (pc) drawProjectPreview(pc, proj);
         document.getElementById('btn-back-all-proj').addEventListener('click', openAllProjectsModal);
       }
 
       function openAllProjectsModal() {
-        const cards = PROJECTS.map((proj) => `
-          <button data-open-proj="${proj.id}" class="glass-btn rounded-2xl overflow-hidden text-left border border-white/15 flex flex-col">
-            <canvas id="thumb-${proj.id}" width="640" height="400" class="w-full h-auto block border-b border-white/10"></canvas>
-            <div class="p-3">
-              <div class="font-display font-extrabold text-white text-sm">${proj.title}</div>
-              <div class="text-[11px] text-sky-300 font-semibold">${proj.category}</div>
-            </div>
-          </button>
-        `).join('');
-        openModal('🚀', 'Portfolio Project Bagas', 'Pilih karya untuk melihat detail', `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${cards}</div>`);
-        PROJECTS.forEach((proj) => {
-          const tc = document.getElementById('thumb-' + proj.id);
-          if (tc) drawProjectPreview(tc, proj);
-        });
+        const cards = PROJECTS.map((proj) =>
+          '<button data-open-proj="' + proj.id + '" class="glass-btn rounded-2xl overflow-hidden text-left border border-white/15 flex flex-col">' +
+          '<canvas id="thumb-' + proj.id + '" width="640" height="400" class="w-full h-auto block border-b border-white/10"></canvas>' +
+          '<div class="p-3"><div class="font-display font-extrabold text-white text-sm">' + proj.title + '</div>' +
+          '<div class="text-[11px] text-sky-300 font-semibold">' + proj.category + '</div></div></button>'
+        ).join('');
+        openModal('🚀', 'Portfolio Project Bagas', 'Pilih karya untuk melihat detail', '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' + cards + '</div>');
+        PROJECTS.forEach((proj) => { const tc = document.getElementById('thumb-' + proj.id); if (tc) drawProjectPreview(tc, proj); });
         modalBody.querySelectorAll('[data-open-proj]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const found = PROJECTS.find((p) => p.id === btn.dataset.openProj);
@@ -1496,53 +2509,38 @@
       }
 
       function openSkillsModal() {
-        const rows = SKILLS.map((s) => `
-          <div class="rounded-2xl bg-slate-800/70 p-3.5 border border-white/10">
-            <div class="flex justify-between font-bold text-white mb-1"><span>${s.name}</span><span style="color:${s.color}">${s.level}%</span></div>
-            <p class="text-xs text-slate-300 mb-2">${s.desc}</p>
-            <div class="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden"><div class="h-full rounded-full" style="width:${s.level}%; background:${s.color};"></div></div>
-          </div>
-        `).join('');
-        openModal('🌋', 'Skill & Tech Stack', 'Arena Vulkanik • Kompetensi Utama', `<div class="space-y-3">${rows}</div>`);
+        const rows = SKILLS.map((s) =>
+          '<div class="rounded-2xl bg-slate-800/70 p-3.5 border border-white/10">' +
+          '<div class="flex justify-between font-bold text-white mb-1"><span>' + s.name + '</span><span style="color:' + s.color + '">' + s.level + '%</span></div>' +
+          '<p class="text-xs text-slate-300 mb-2">' + s.desc + '</p>' +
+          '<div class="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden"><div class="h-full rounded-full" style="width:' + s.level + '%; background:' + s.color + ';"></div></div></div>'
+        ).join('');
+        openModal('🌋', 'Skill & Tech Stack', 'Arena Vulkanik • Kompetensi Utama', '<div class="space-y-3">' + rows + '</div>');
       }
 
       function openCertificatesModal() {
-        const rows = CERTIFICATES.map((c) => `
-          <div class="rounded-2xl bg-slate-800/70 p-3.5 border border-amber-400/25 flex items-center justify-between gap-3">
-            <div>
-              <div class="font-bold text-white">${c.title}</div>
-              <div class="text-xs text-amber-300">${c.issuer}</div>
-            </div>
-            <span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">${c.year}</span>
-          </div>
-        `).join('');
-        openModal('🏆', 'Galeri Sertifikat', 'Paviliun Prestasi & Penghargaan', `<div class="space-y-3">${rows}</div>`);
+        const rows = CERTIFICATES.map((c) =>
+          '<div class="rounded-2xl bg-slate-800/70 p-3.5 border border-amber-400/25 flex items-center justify-between gap-3">' +
+          '<div><div class="font-bold text-white">' + c.title + '</div><div class="text-xs text-amber-300">' + c.issuer + '</div></div>' +
+          '<span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">' + c.year + '</span></div>'
+        ).join('');
+        openModal('🏆', 'Galeri Sertifikat', 'Paviliun Prestasi & Penghargaan', '<div class="space-y-3">' + rows + '</div>');
       }
 
       function openAboutModal() {
-        openModal('🔧', 'Bagas Setiawan', 'Fullstack & Creative 3D Developer', `
-          <div class="flex items-center gap-4 rounded-2xl bg-slate-800/70 p-4 border border-white/10">
-            <div class="w-20 h-20 rounded-full overflow-hidden border-2 border-rose-500 bg-white shrink-0">
-              <canvas id="modal-bgs-canvas" width="256" height="256" class="w-full h-full block"></canvas>
-            </div>
-            <p class="text-xs sm:text-sm text-slate-200 leading-relaxed">
-              Halo! Saya <strong>Bagas Setiawan</strong>. Saya membangun aplikasi web, mobile, WebGIS, dan pengalaman 3D interaktif yang responsif serta menyenangkan untuk dijelajahi.
-            </p>
-          </div>
-          <div class="grid sm:grid-cols-2 gap-2.5">
-            <button id="copy-gh" class="glass-btn rounded-xl p-3 text-left flex items-center justify-between">
-              <div><div class="text-[10px] text-slate-400">GitHub</div><div class="font-bold text-sm">github.com/Bgswan285</div></div><span>📋</span>
-            </button>
-            <button id="copy-email" class="glass-btn rounded-xl p-3 text-left flex items-center justify-between">
-              <div><div class="text-[10px] text-slate-400">Email</div><div class="font-bold text-sm">bagassetiawan285@gmail.com</div></div><span>📋</span>
-            </button>
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            <button id="about-jump-proj" class="glass-btn rounded-xl py-2.5 text-xs font-bold text-sky-300">🏠 Portfolio</button>
-            <button id="about-jump-skill" class="glass-btn rounded-xl py-2.5 text-xs font-bold text-orange-300">🌋 Skill</button>
-            <button id="about-jump-cert" class="glass-btn rounded-xl py-2.5 text-xs font-bold text-amber-300">🏆 Sertifikat</button>
-          </div>
-        `);
+        openModal('🔧', 'Bagas Setiawan', 'Fullstack & Creative 3D Developer',
+          '<div class="flex items-center gap-4 rounded-2xl bg-slate-800/70 p-4 border border-white/10">' +
+          '<div class="w-20 h-20 rounded-full overflow-hidden border-2 border-rose-500 bg-white shrink-0">' +
+          '<canvas id="modal-bgs-canvas" width="256" height="256" class="w-full h-full block"></canvas></div>' +
+          '<p class="text-xs sm:text-sm text-slate-200 leading-relaxed">Halo! Saya <strong>Bagas Setiawan</strong>. Saya membangun aplikasi web, mobile, WebGIS, dan pengalaman 3D interaktif yang responsif serta menyenangkan untuk dijelajahi.</p></div>' +
+          '<div class="grid sm:grid-cols-2 gap-2.5">' +
+          '<button id="copy-gh" class="glass-btn rounded-xl p-3 text-left flex items-center justify-between"><div><div class="text-[10px] text-slate-400">GitHub</div><div class="font-bold text-sm">github.com/Bgswan285</div></div><span>📋</span></button>' +
+          '<button id="copy-email" class="glass-btn rounded-xl p-3 text-left flex items-center justify-between"><div><div class="text-[10px] text-slate-400">Email</div><div class="font-bold text-sm">bagassetiawan285@gmail.com</div></div><span>📋</span></button></div>' +
+          '<div class="grid grid-cols-3 gap-2">' +
+          '<button id="about-jump-proj" class="glass-btn rounded-xl py-2.5 text-xs font-bold text-sky-300">🏠 Portfolio</button>' +
+          '<button id="about-jump-skill" class="glass-btn rounded-xl py-2.5 text-xs font-bold text-orange-300">🌋 Skill</button>' +
+          '<button id="about-jump-cert" class="glass-btn rounded-xl py-2.5 text-xs font-bold text-amber-300">🏆 Sertifikat</button></div>'
+        );
         const mc = document.getElementById('modal-bgs-canvas');
         if (mc) drawPermanentBGSArtwork(mc);
         document.getElementById('copy-gh').addEventListener('click', () => copyTextSafe('https://github.com/Bgswan285', 'GitHub'));
@@ -1555,6 +2553,8 @@
       document.getElementById('start-btn').addEventListener('click', () => {
         gameStarted = true;
         document.getElementById('welcome-overlay').classList.add('hidden');
+        const audioOn = sound.toggle(true);
+        document.getElementById('sound-btn').textContent = audioOn ? '🔊 Audio' : '🔇 Audio';
         showToast('Jelajahi Zona Project, Skill, Sertifikat & Sungai!');
       });
       document.getElementById('hud-profile-btn').addEventListener('click', openAboutModal);
@@ -1573,9 +2573,8 @@
       document.getElementById('cam-btn').addEventListener('click', cycleCamera);
 
       function resetVehicle() {
-        vehicle.x = 0; vehicle.y = 0.12; vehicle.z = 6;
-        vehicle.heading = Math.PI; vehicle.speed = 0; vehicle.nos = 100;
-        lastAutoPad = null;
+        vehicle.x = 0; vehicle.y = 0.12; vehicle.z = 6; vehicle.heading = Math.PI; vehicle.nos = 100;
+        clearVehicleMotion(); lastAutoPad = null;
         showToast('Kendaraan dikembalikan ke Start Plaza');
       }
       document.getElementById('reset-btn').addEventListener('click', resetVehicle);
@@ -1587,35 +2586,37 @@
             skill: [-40, -36, -Math.PI / 2],
             cert: [0, 36.5, 0],
             about: [-38, 0, -Math.PI / 2],
-            bridge: [10, 0, Math.PI / 2],
+            bridge: [3, 0, Math.PI / 2],
             lagoon: [42, -52, Math.PI]
           };
           const p = pts[btn.dataset.warp];
           if (!p) return;
-          vehicle.x = p[0]; vehicle.z = p[1]; vehicle.heading = p[2]; vehicle.speed = 0;
-          lastAutoPad = null;
+          vehicle.x = p[0]; vehicle.z = p[1]; vehicle.heading = p[2];
+          clearVehicleMotion(); lastAutoPad = null;
           showToast('Berpindah ke ' + btn.textContent.trim());
         });
       });
 
       // =========================================================================
-      // 13. MINI-MAP RENDERER
+      // 13. MINI-MAP RENDERER (ACCURATE HEADING ARROW)
       // =========================================================================
       const miniCanvas = document.getElementById('minimap-canvas');
       const mctx = miniCanvas ? miniCanvas.getContext('2d') : null;
       function drawMiniMap() {
         if (!mctx) return;
-        const w = miniCanvas.width, h = miniCanvas.height;
-        const sc = 0.92;
+        const w = miniCanvas.width, h = miniCanvas.height, sc = 0.92;
         const tx = (wx) => w / 2 + wx * sc;
         const ty = (wz) => h / 2 + wz * sc;
 
-        mctx.fillStyle = '#14532d';
-        mctx.fillRect(0, 0, w, h);
+        mctx.fillStyle = '#14532d'; mctx.fillRect(0, 0, w, h);
 
-        // Ocean-blue river
-        mctx.strokeStyle = '#0284c7';
-        mctx.lineWidth = 18;
+        // Ring river surrounding courtyard on mini-map
+        mctx.strokeStyle = '#0284c7'; mctx.lineWidth = 14;
+        mctx.beginPath();
+        mctx.arc(tx(0), ty(0), RING_R * sc, 0, Math.PI * 2);
+        mctx.stroke();
+
+        mctx.strokeStyle = '#0284c7'; mctx.lineWidth = 18;
         mctx.beginPath();
         for (let z = -78; z <= 78; z += 8) {
           if (z === -78) mctx.moveTo(tx(getRiverCenterX(z)), ty(z));
@@ -1623,163 +2624,353 @@
         }
         mctx.stroke();
 
-        // Lagoon
-        mctx.fillStyle = '#0ea5e9';
-        mctx.beginPath();
-        mctx.arc(tx(LAGOON.cx), ty(LAGOON.cz), LAGOON.r * sc, 0, Math.PI * 2);
-        mctx.fill();
+        mctx.fillStyle = '#0ea5e9'; mctx.beginPath(); mctx.arc(tx(LAGOON.cx), ty(LAGOON.cz), LAGOON.r * sc, 0, Math.PI * 2); mctx.fill();
+        mctx.strokeStyle = '#22c55e'; mctx.lineWidth = 6;
+        mctx.beginPath(); mctx.moveTo(tx(BRIDGE_X1 - 8), ty(0)); mctx.lineTo(tx(BRIDGE_X2 + 8), ty(0)); mctx.stroke();
 
-        // Green bridge
-        mctx.strokeStyle = '#22c55e';
-        mctx.lineWidth = 6;
-        mctx.beginPath();
-        mctx.moveTo(tx(BRIDGE_X1 - 8), ty(0));
-        mctx.lineTo(tx(BRIDGE_X2 + 8), ty(0));
-        mctx.stroke();
-
-        // Zone dots
         [[0, -52, '#38bdf8'], [SKILL_ARENA.cx, SKILL_ARENA.cz, '#f97316'], [0, 54, '#fbbf24'], [-46, 14, '#ef4444']].forEach(([zx, zz, col]) => {
-          mctx.fillStyle = col;
-          mctx.beginPath(); mctx.arc(tx(zx), ty(zz), 5.5, 0, Math.PI * 2); mctx.fill();
+          mctx.fillStyle = col; mctx.beginPath(); mctx.arc(tx(zx), ty(zz), 5.5, 0, Math.PI * 2); mctx.fill();
         });
 
-        // Directional player arrow
+        // Accurate compass rotation: Math.PI - heading maps world fwd (sin h, cos h) to screen up/down/left/right
         mctx.save();
         mctx.translate(tx(vehicle.x), ty(vehicle.z));
-        mctx.rotate(vehicle.heading + Math.PI);
+        mctx.rotate(Math.PI - vehicle.heading);
         mctx.fillStyle = '#ffffff';
         mctx.beginPath(); mctx.moveTo(0, -6); mctx.lineTo(4.5, 5); mctx.lineTo(-4.5, 5); mctx.closePath(); mctx.fill();
         mctx.restore();
       }
 
       // =========================================================================
-      // 14. PHYSICS, CAMERA & MAIN LOOP
+      // 14. PHYSICS, CAMERA, RESIZE OBSERVER & MAIN LOOP
       // =========================================================================
+      const hudZoneLabelEl = document.getElementById('hud-zone-label');
+      let lastZoneText = '';
+
       function updatePhysics(dt, elapsed) {
-        let throttle = 0, steer = 0;
+        let throttle = 0, steerInput = 0;
         if (gameStarted && !isModalOpen) {
           if (keys['KeyW'] || keys['ArrowUp']) throttle += 1;
           if (keys['KeyS'] || keys['ArrowDown']) throttle -= 1;
-          if (keys['KeyA'] || keys['ArrowLeft']) steer += 1;
-          if (keys['KeyD'] || keys['ArrowRight']) steer -= 1;
+          if (keys['KeyA'] || keys['ArrowLeft']) steerInput += 1;
+          if (keys['KeyD'] || keys['ArrowRight']) steerInput -= 1;
           if (touchState.active) {
-            if (Math.abs(touchState.joyY) > 0.12) throttle = touchState.joyY;
-            if (Math.abs(touchState.joyX) > 0.12) steer = -touchState.joyX;
+            if (Math.abs(touchState.joyY) > 0.10) throttle = touchState.joyY;
+            if (Math.abs(touchState.joyX) > 0.10) steerInput = -touchState.joyX;
           }
         }
         const wantNos = gameStarted && !isModalOpen && (keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyN'] || touchState.nos) && vehicle.nos > 1;
         const wantDrift = gameStarted && !isModalOpen && (keys['Space'] || touchState.drift);
 
-        const maxSpd = wantNos ? 46 : (vehicle.inWater ? 24 : 29);
-        const accel = wantNos ? 42 : 24;
-        if (wantNos) vehicle.nos = Math.max(0, vehicle.nos - dt * 28);
-        else vehicle.nos = Math.min(100, vehicle.nos + dt * 14);
+        if (wantNos) vehicle.nos = Math.max(0, vehicle.nos - dt * 26);
+        else vehicle.nos = Math.min(100, vehicle.nos + dt * 13);
 
-        if (throttle !== 0) vehicle.speed += throttle * accel * dt;
-        else vehicle.speed *= Math.pow(0.28, dt);
-        if (wantDrift) vehicle.speed *= Math.pow(0.32, dt);
-        vehicle.speed = Math.max(-14, Math.min(maxSpd, vehicle.speed));
+        vehicle.surface = getGroundSurface(vehicle.x, vehicle.z);
+        const surfaceGrip = vehicle.surface === 'grass' ? 0.72 : 1.0;
+        const weatherGrip = weatherIdx === 2 ? 0.60 : (weatherIdx === 1 ? 0.78 : 1.0);
+        const totalGrip = surfaceGrip * weatherGrip;
 
-        if (Math.abs(vehicle.speed) > 0.4) {
-          const dir = vehicle.speed >= 0 ? 1 : -1;
-          vehicle.heading += steer * 2.25 * dir * dt;
+        const fwdX = Math.sin(vehicle.heading), fwdZ = Math.cos(vehicle.heading);
+        const leftX = Math.cos(vehicle.heading), leftZ = -Math.sin(vehicle.heading);
+        let vFwd = vehicle.vx * fwdX + vehicle.vz * fwdZ;
+        let vLeft = vehicle.vx * leftX + vehicle.vz * leftZ;
+        const totalSpeed = Math.hypot(vFwd, vLeft);
+
+        const speedNorm = Math.min(1, totalSpeed / 36);
+        const maxSteer = vehicle.inWater ? 0.48 : (0.58 - speedNorm * 0.28);
+        const targetSteer = steerInput * maxSteer;
+        const steerRate = Math.abs(targetSteer) > Math.abs(vehicle.steerAngle) ? 6.8 : 9.8;
+        vehicle.steerAngle += (targetSteer - vehicle.steerAngle) * Math.min(1, dt * steerRate);
+
+        let isBraking = false, upshiftPop = false;
+        if (vehicle.shiftTimer > 0) vehicle.shiftTimer = Math.max(0, vehicle.shiftTimer - dt);
+
+        if (vehicle.inWater) {
+          const waterMax = wantNos ? 30 : 21;
+          const boatAccel = wantNos ? 18 : 11.5;
+          if (throttle !== 0) vFwd += throttle * boatAccel * dt;
+          vFwd *= Math.exp(-0.92 * dt);
+          vFwd -= vFwd * Math.abs(vFwd) * 0.014 * dt;
+          vFwd = Math.max(-10, Math.min(waterMax, vFwd));
+          vLeft *= Math.exp(-2.3 * dt);
+          const rudderTurn = vehicle.steerAngle * 2.55 * (vFwd >= -0.4 ? 1 : -1) * Math.min(1, Math.abs(vFwd) / 3.5);
+          vehicle.yawRate += (rudderTurn - vehicle.yawRate) * Math.min(1, dt * 4.5);
+          vehicle.heading += vehicle.yawRate * dt;
+          vehicle.driftIntensity = 0;
+          vehicle.slipAngle = Math.atan2(vLeft, Math.abs(vFwd) + 0.5);
+          vehicle.rpm = Math.min(1, 0.18 + (Math.abs(vFwd) / waterMax) * 0.8);
+          vehicle.gear = vFwd < -0.5 ? -1 : 1;
+        } else {
+          const kmhAbs = Math.abs(vFwd) * 6.4;
+          if (vFwd < -0.8) {
+            vehicle.gear = -1;
+            vehicle.rpm = Math.min(1, 0.22 + (kmhAbs / 90) * 0.78);
+          } else {
+            let newGear = 1;
+            for (let g = 1; g <= 7; g++) { if (kmhAbs >= GEAR_THRESHOLDS_KMH[g - 1]) newGear = g; }
+            if (newGear > vehicle.gear && vFwd > 4.5 && throttle > 0.15) {
+              vehicle.shiftTimer = 0.12; upshiftPop = true;
+            }
+            vehicle.gear = newGear;
+            const gMin = GEAR_THRESHOLDS_KMH[vehicle.gear - 1];
+            const gMax = GEAR_THRESHOLDS_KMH[vehicle.gear];
+            const gearRatio = Math.max(0, Math.min(1, (kmhAbs - gMin) / Math.max(20, gMax - gMin)));
+            const targetRpm = Math.max(0.16, 0.28 + gearRatio * 0.70 + (wantNos ? 0.08 : 0) - (vehicle.shiftTimer > 0 ? 0.16 : 0));
+            vehicle.rpm += (Math.min(1.05, targetRpm) - vehicle.rpm) * Math.min(1, dt * 11);
+          }
+
+          const maxSpeed = wantNos ? 52 : (vehicle.surface === 'grass' ? 28 : 38);
+          const gearTorqueScale = vehicle.gear <= 2 ? 1.24 : (vehicle.gear <= 4 ? 1.0 : 0.76);
+          const shiftCut = vehicle.shiftTimer > 0 ? 0.22 : 1.0;
+
+          if (throttle > 0.02) {
+            if (vFwd < -0.6) { isBraking = true; vFwd += 36 * totalGrip * dt; }
+            else vFwd += throttle * ((21.5 * gearTorqueScale * shiftCut + (wantNos ? 26 : 0)) * (vehicle.surface === 'grass' ? 0.84 : 1.0)) * dt;
+          } else if (throttle < -0.02) {
+            if (vFwd > 0.6) { isBraking = true; vFwd -= Math.abs(throttle) * (38 * totalGrip) * dt; }
+            else vFwd += throttle * 14.5 * dt;
+          } else if (wantNos && vFwd >= -0.4) {
+            vFwd += 26 * shiftCut * dt;
+          }
+
+          const rollRes = vehicle.surface === 'grass' ? 1.15 : 0.42;
+          vFwd *= Math.exp(-rollRes * dt);
+          vFwd -= vFwd * Math.abs(vFwd) * (wantNos ? 0.008 : 0.013) * dt;
+          if (wantDrift && Math.abs(vFwd) > 1.2) { isBraking = true; vFwd *= Math.exp(-1.25 * dt); }
+          vFwd = Math.max(-15, Math.min(maxSpeed, vFwd));
+
+          const wheelBase = 2.95;
+          const speedTurnScale = Math.min(1, Math.abs(vFwd) / 5.5);
+          const driftYawBoost = (wantDrift && Math.abs(vFwd) > 4.5) ? 1.42 : 1.0;
+          const dirSign = vFwd >= -0.1 ? 1 : -1;
+          const rawYaw = (Math.tan(vehicle.steerAngle) * Math.min(19, Math.abs(vFwd)) / wheelBase) * dirSign * driftYawBoost * (0.45 + 0.55 * speedTurnScale);
+          const clampedYaw = Math.max(-2.65, Math.min(2.65, rawYaw));
+          vehicle.yawRate += (clampedYaw - vehicle.yawRate) * Math.min(1, dt * (wantDrift ? 5.8 : 9.2));
+          vehicle.heading += vehicle.yawRate * dt;
+
+          const baseLatGrip = wantDrift ? 1.85 : (Math.abs(vLeft) > 5 ? 4.8 : 8.4);
+          vLeft *= Math.exp(-baseLatGrip * totalGrip * dt);
+          if (wantDrift && Math.abs(vFwd) > 5.0 && Math.abs(vehicle.steerAngle) > 0.06) {
+            vLeft -= Math.sign(vehicle.steerAngle) * Math.min(7.5, Math.abs(vFwd) * 0.28) * dt;
+          }
+
+          vehicle.slipAngle = Math.atan2(vLeft, Math.abs(vFwd) + 0.5);
+          const slipMag = Math.abs(vehicle.slipAngle);
+          const wheelspin = (wantNos && Math.abs(vFwd) < 12 && throttle > 0.3) ? 0.55 : 0;
+          vehicle.driftIntensity = Math.min(1, Math.max(
+            wheelspin,
+            (Math.abs(vFwd) > 5.5 && (wantDrift || slipMag > 0.19)) ? (slipMag * 2.2 + (wantDrift ? 0.35 : 0)) : 0,
+            (isBraking && Math.abs(vFwd) > 10 && totalGrip < 0.9) ? 0.55 : 0
+          ));
         }
 
-        vehicle.x += Math.sin(vehicle.heading) * vehicle.speed * dt;
-        vehicle.z += Math.cos(vehicle.heading) * vehicle.speed * dt;
+        const nFwdX = Math.sin(vehicle.heading), nFwdZ = Math.cos(vehicle.heading);
+        const nLeftX = Math.cos(vehicle.heading), nLeftZ = -Math.sin(vehicle.heading);
+        vehicle.vx = nFwdX * vFwd + nLeftX * vLeft;
+        vehicle.vz = nFwdZ * vFwd + nLeftZ * vLeft;
+        vehicle.speed = vFwd;
 
-        // World bounds
-        vehicle.x = Math.max(-88, Math.min(88, vehicle.x));
-        vehicle.z = Math.max(-88, Math.min(88, vehicle.z));
+        const rawLongG = Math.max(-2.2, Math.min(2.2, (vFwd - vehicle.prevVFwd) / Math.max(dt, 0.008) / 14));
+        const rawLatG = Math.max(-2.2, Math.min(2.2, (vFwd * vehicle.yawRate) / 14));
+        vehicle.longG += (rawLongG - vehicle.longG) * Math.min(1, dt * 10);
+        vehicle.latG += (rawLatG - vehicle.latG) * Math.min(1, dt * 10);
+        vehicle.prevVFwd = vFwd;
 
-        // Solid circle & OBB collisions
-        const vr = 1.65;
-        for (const c of staticCircles) {
-          const dx = vehicle.x - c.x, dz = vehicle.z - c.z;
-          const dist = Math.hypot(dx, dz);
-          const minD = c.r + vr;
-          if (dist < minD && dist > 0.001) {
-            vehicle.x = c.x + (dx / dist) * minD;
-            vehicle.z = c.z + (dz / dist) * minD;
-            vehicle.speed *= 0.6;
+        const subSteps = wantNos ? 3 : 2, subDt = dt / subSteps, vr = 1.65;
+        let maxImpact = 0;
+        for (let st = 0; st < subSteps; st++) {
+          vehicle.x += vehicle.vx * subDt; vehicle.z += vehicle.vz * subDt;
+          if (vehicle.x > 88) { vehicle.x = 88; if (vehicle.vx > 0) { maxImpact = Math.max(maxImpact, vehicle.vx); vehicle.vx *= -0.2; } }
+          if (vehicle.x < -88) { vehicle.x = -88; if (vehicle.vx < 0) { maxImpact = Math.max(maxImpact, -vehicle.vx); vehicle.vx *= -0.2; } }
+          if (vehicle.z > 88) { vehicle.z = 88; if (vehicle.vz > 0) { maxImpact = Math.max(maxImpact, vehicle.vz); vehicle.vz *= -0.2; } }
+          if (vehicle.z < -88) { vehicle.z = -88; if (vehicle.vz < 0) { maxImpact = Math.max(maxImpact, -vehicle.vz); vehicle.vz *= -0.2; } }
+
+          for (let pass = 0; pass < 2; pass++) {
+            for (const c of staticCircles) {
+              const dx = vehicle.x - c.x, dz = vehicle.z - c.z, dist = Math.hypot(dx, dz), minD = c.r + vr;
+              if (dist < minD && dist > 0.001) {
+                const nx = dx / dist, nz = dz / dist;
+                vehicle.x = c.x + nx * minD; vehicle.z = c.z + nz * minD;
+                const vn = vehicle.vx * nx + vehicle.vz * nz;
+                if (vn < 0) { maxImpact = Math.max(maxImpact, -vn); vehicle.vx -= nx * vn * 1.18; vehicle.vz -= nz * vn * 1.18; vehicle.vx *= 0.90; vehicle.vz *= 0.90; }
+              }
+            }
+            for (const b of staticOBBs) {
+              const dx = vehicle.x - b.cx, dz = vehicle.z - b.cz;
+              const lx = dx * b.cos - dz * b.sin, lz = dx * b.sin + dz * b.cos;
+              const cx = Math.max(-b.hw, Math.min(b.hw, lx)), cz = Math.max(-b.hd, Math.min(b.hd, lz));
+              const ddx = lx - cx, ddz = lz - cz, dist = Math.hypot(ddx, ddz);
+              if (dist < vr) {
+                const lnx = dist > 0.001 ? ddx / dist : 0, lnz = dist > 0.001 ? ddz / dist : 1, push = vr - dist;
+                const nx = lnx * b.cos + lnz * b.sin, nz = -lnx * b.sin + lnz * b.cos;
+                vehicle.x += nx * push; vehicle.z += nz * push;
+                const vn = vehicle.vx * nx + vehicle.vz * nz;
+                if (vn < 0) { maxImpact = Math.max(maxImpact, -vn); vehicle.vx -= nx * vn * 1.18; vehicle.vz -= nz * vn * 1.18; vehicle.vx *= 0.88; vehicle.vz *= 0.88; }
+              }
+            }
           }
         }
-        for (const b of staticOBBs) {
-          const dx = vehicle.x - b.cx, dz = vehicle.z - b.cz;
-          const lx = dx * b.cos - dz * b.sin;
-          const lz = dx * b.sin + dz * b.cos;
-          const cx = Math.max(-b.hw, Math.min(b.hw, lx));
-          const cz = Math.max(-b.hd, Math.min(b.hd, lz));
-          const ddx = lx - cx, ddz = lz - cz;
-          const dist = Math.hypot(ddx, ddz);
-          if (dist < vr) {
-            const nx = dist > 0.001 ? ddx / dist : 0;
-            const nz = dist > 0.001 ? ddz / dist : 1;
-            const push = vr - dist;
-            const wx = (nx * b.cos + nz * b.sin) * push;
-            const wz = (-nx * b.sin + nz * b.cos) * push;
-            vehicle.x += wx; vehicle.z += wz;
-            vehicle.speed *= 0.5;
-          }
+        if (maxImpact > 3.2) {
+          const hit = Math.min(1, maxImpact / 20);
+          vehicle.camShake = Math.max(vehicle.camShake, hit * 0.42);
+          vehicle.pitchVel += hit * 1.4;
+          sound.playThud(hit);
         }
 
-        // Bridge vs Water Detection
         const deckY = getBridgeDeckY(vehicle.x, vehicle.z);
-        if (deckY >= 0 && vehicle.y >= deckY - 1.8) {
-          vehicle.onBridge = true;
-          vehicle.inWater = false;
-          vehicle.y += (deckY + 0.06 - vehicle.y) * Math.min(1, dt * 14);
+        if (deckY >= 0 && vehicle.y >= deckY - 1.9) {
+          vehicle.onBridge = true; vehicle.inWater = false;
+          const prevY = vehicle.y;
+          vehicle.y += (deckY + 0.06 - vehicle.y) * Math.min(1, dt * 15);
+          if (Math.abs(vehicle.y - prevY) > 0.06) vehicle.bounceVel -= (vehicle.y - prevY) * 1.8;
+          const maxBZ = BRIDGE_HALF_W - 1.05;
+          if (vehicle.z > maxBZ) { vehicle.z = maxBZ; if (vehicle.vz > 0) { if (vehicle.vz > 3) sound.playThud(Math.min(0.6, vehicle.vz / 16)); vehicle.vz *= -0.25; vehicle.vx *= 0.92; } }
+          if (vehicle.z < -maxBZ) { vehicle.z = -maxBZ; if (vehicle.vz < 0) { if (vehicle.vz < -3) sound.playThud(Math.min(0.6, -vehicle.vz / 16)); vehicle.vz *= -0.25; vehicle.vx *= 0.92; } }
         } else {
           vehicle.onBridge = false;
           vehicle.inWater = isInsideWater(vehicle.x, vehicle.z);
-          const targetY = vehicle.inWater ? WATER_Y - 0.1 + Math.sin(elapsed * 3.5) * 0.06 : 0.08;
-          vehicle.y += (targetY - vehicle.y) * Math.min(1, dt * 10);
+          const waveY = WATER_Y - 0.08 + Math.sin(elapsed * 2.8) * 0.06 + Math.cos(elapsed * 1.9 + vehicle.x * 0.2) * 0.03;
+          vehicle.y += ((vehicle.inWater ? waveY : 0.08) - vehicle.y) * Math.min(1, dt * 10);
         }
 
-        // Toggle Car vs Wooden Boat
+        const slopeX = vehicle.onBridge ? getBridgeSlopeX(vehicle.x) : 0;
+        const targetRampPitch = vehicle.onBridge ? -Math.atan(slopeX * nFwdX) : 0;
+        const targetRampRoll = vehicle.onBridge ? Math.atan(slopeX * nLeftX) : 0;
+        vehicle.rampPitch += (targetRampPitch - vehicle.rampPitch) * Math.min(1, dt * 11);
+        vehicle.rampRoll += (targetRampRoll - vehicle.rampRoll) * Math.min(1, dt * 11);
+
         carGroup.visible = !vehicle.inWater;
         boatGroup.visible = vehicle.inWater;
         nosFlames.forEach((f) => {
           f.visible = wantNos && !vehicle.inWater;
-          if (f.visible) f.scale.set(1 + Math.random() * 0.25, 0.8 + Math.random() * 0.6, 1);
+          if (f.visible) f.scale.set(1 + Math.random() * 0.28, 0.85 + Math.random() * 0.72, 1);
         });
-        wheels.forEach((w) => { w.rotation.x += vehicle.speed * dt * 2.1; });
-        wing.position.y = Math.abs(vehicle.speed) > 16 || wantNos ? 1.24 : 1.02;
-        flag.rotation.y = Math.sin(elapsed * 8) * 0.25;
+        nosLight.intensity = (wantNos && !vehicle.inWater) ? (2.8 + Math.random() * 1.6) : 0;
+        if (wantNos && !vehicle.inWater) vehicle.camShake = Math.max(vehicle.camShake, 0.085);
+        if (upshiftPop && !vehicle.inWater) {
+          sound.playShiftPop();
+          spawnFX(vehicle.x - nFwdX * 2.35, vehicle.y + 0.34, vehicle.z - nFwdZ * 2.35, -nFwdX * 6, 0.6, -nFwdZ * 6, 0xfbbf24, 0.85, 0.16, 1.4, 0.85);
+        }
 
+        wheels.forEach((w) => { w.rotation.x += vFwd * dt * 2.35; });
+        frontSteerPivots.forEach((p) => { p.rotation.y = vehicle.steerAngle; });
+        steeringWheelPivot.rotation.z = -vehicle.steerAngle * 2.15;
+
+        const litBrake = isBraking || (wantDrift && Math.abs(vFwd) > 2);
+        brakeLightMat.color.setHex(litBrake ? 0xffaaaa : 0xff1f1f);
+        const targetWingY = (Math.abs(vFwd) > 15 || wantNos || litBrake) ? 1.18 : 0.96;
+        wing.position.y += (targetWingY - wing.position.y) * Math.min(1, dt * 10);
+        wing.rotation.x += ((litBrake ? 0.56 : (wantNos ? 0.15 : 0.0)) - wing.rotation.x) * Math.min(1, dt * 10);
+        wingStruts.forEach((st) => {
+          st.scale.y = Math.max(0.5, (wing.position.y - 0.62) / 0.5);
+          st.position.y = 0.62 + (wing.position.y - 0.62) / 2;
+        });
+
+        const targetPitch = vehicle.inWater ? 0 : Math.max(-0.085, Math.min(0.085, -vehicle.longG * 0.045));
+        const targetRoll = vehicle.inWater ? 0 : Math.max(-0.085, Math.min(0.085, vehicle.latG * 0.048));
+        vehicle.pitchVel += ((targetPitch - vehicle.bodyPitch) * 58 - vehicle.pitchVel * 10.5) * dt;
+        vehicle.bodyPitch += vehicle.pitchVel * dt;
+        vehicle.rollVel += ((targetRoll - vehicle.bodyRoll) * 58 - vehicle.rollVel * 10.5) * dt;
+        vehicle.bodyRoll += vehicle.rollVel * dt;
+        const offroadBump = (vehicle.surface === 'grass' && Math.abs(vFwd) > 3)
+          ? Math.sin(elapsed * 22 + vehicle.x * 1.4) * Math.min(0.045, Math.abs(vFwd) * 0.0022) : 0;
+        vehicle.bounceVel += ((offroadBump - vehicle.bounceY) * 95 - vehicle.bounceVel * 14) * dt;
+        vehicle.bounceY += vehicle.bounceVel * dt;
+        carBodyTilt.position.y = vehicle.bounceY;
+        carBodyTilt.rotation.x = vehicle.bodyPitch;
+        carBodyTilt.rotation.z = vehicle.bodyRoll;
+
+        if (vehicle.inWater) {
+          const targetBoatPitch = -Math.max(-0.12, Math.min(0.14, throttle * 0.085 + (wantNos ? 0.045 : 0))) + Math.cos(elapsed * 2.2) * 0.025;
+          const targetBoatRoll = vehicle.latG * 0.14 + Math.sin(elapsed * 1.8) * 0.045;
+          boatGroup.rotation.x += (targetBoatPitch - boatGroup.rotation.x) * Math.min(1, dt * 4.5);
+          boatGroup.rotation.z += (targetBoatRoll - boatGroup.rotation.z) * Math.min(1, dt * 4.5);
+        }
+
+        headlightBeams.forEach((b) => { b.visible = weatherIdx > 0 && !vehicle.inWater; });
+        flag.rotation.y = Math.sin(elapsed * 8 + Math.abs(vFwd) * 0.3) * 0.28;
         vehicleGroup.position.set(vehicle.x, vehicle.y, vehicle.z);
-        vehicleGroup.rotation.y = vehicle.heading;
+        vehicleGroup.rotation.set(vehicle.rampPitch, vehicle.heading, vehicle.rampRoll);
 
-        // Ripples behind boat
-        if (vehicle.inWater && Math.abs(vehicle.speed) > 2 && Math.random() < dt * 8) {
+        // Tire smoke, grass dust, rain spray & skid marks
+        if (!vehicle.inWater) {
+          vehicle.smokeAccum += dt; vehicle.skidAccum += dt;
+          const onGrass = vehicle.surface === 'grass';
+          if ((vehicle.driftIntensity > 0.20 || (onGrass && Math.abs(vFwd) > 8) || (weatherIdx === 1 && Math.abs(vFwd) > 12)) && vehicle.smokeAccum > 0.045) {
+            vehicle.smokeAccum = 0;
+            [-0.88, 0.88].forEach((sideOff) => {
+              const wx = vehicle.x - nFwdX * 1.38 + nLeftX * sideOff, wz = vehicle.z - nFwdZ * 1.38 + nLeftZ * sideOff;
+              const col = onGrass ? 0x65a30d : (weatherIdx === 1 ? 0xbae6fd : 0xe2e8f0);
+              const op = vehicle.driftIntensity > 0.2 ? Math.min(0.45, 0.18 + vehicle.driftIntensity * 0.28) : 0.20;
+              spawnFX(wx, vehicle.y + 0.16, wz, (Math.random() - 0.5) * 1.8, 1.0 + Math.random() * 0.9, (Math.random() - 0.5) * 1.8, col, 0.55 + Math.random() * 0.35, 0.65, 2.2, op);
+            });
+          }
+          if (vehicle.driftIntensity > 0.28 && Math.abs(vFwd) > 3.5 && vehicle.skidAccum > 0.032) {
+            vehicle.skidAccum = 0;
+            const skidCol = onGrass ? 0x365314 : 0x090c12;
+            [-0.89, 0.89].forEach((sideOff) => {
+              const wx = vehicle.x - nFwdX * 1.36 + nLeftX * sideOff, wz = vehicle.z - nFwdZ * 1.36 + nLeftZ * sideOff;
+              spawnSkid(wx, vehicle.y + 0.045, wz, vehicle.heading, vehicle.rampPitch, vehicle.rampRoll, Math.min(0.55, vehicle.driftIntensity * 0.48), skidCol);
+            });
+          }
+        }
+
+        // Boat ripples
+        if (vehicle.inWater && Math.abs(vFwd) > 1.8 && Math.random() < dt * 9) {
           const rr = new THREE.Mesh(
             new THREE.RingGeometry(0.6, 0.85, 20),
             new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
           );
-          rr.rotation.x = -Math.PI / 2;
-          rr.position.set(vehicle.x, WATER_Y + 0.03, vehicle.z);
-          scene.add(rr);
-          rippleRings.push({ mesh: rr, life: 1.0 });
+          rr.rotation.x = -Math.PI / 2; rr.position.set(vehicle.x - nFwdX * 1.2, WATER_Y + 0.03, vehicle.z - nFwdZ * 1.2);
+          scene.add(rr); rippleRings.push({ mesh: rr, life: 1.0 });
         }
         for (let i = rippleRings.length - 1; i >= 0; i--) {
-          const rp = rippleRings[i];
-          rp.life -= dt * 1.1;
-          rp.mesh.scale.addScalar(dt * 3.8);
+          const rp = rippleRings[i]; rp.life -= dt * 1.1; rp.mesh.scale.addScalar(dt * 3.8);
           rp.mesh.material.opacity = Math.max(0, rp.life * 0.65);
           if (rp.life <= 0) { scene.remove(rp.mesh); rippleRings.splice(i, 1); }
         }
 
-        // Interactive Grass Sway
+        for (let i = 0; i < MAX_FX; i++) {
+          const p = fxPool[i]; if (p.life <= 0) continue;
+          p.life -= dt; if (p.life <= 0) { p.mesh.visible = false; continue; }
+          p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
+          p.mesh.scale.addScalar(p.grow * dt); p.mesh.material.opacity = (p.life / p.maxLife) * p.baseOpacity;
+        }
+        for (let i = 0; i < MAX_SKIDS; i++) {
+          const s = skidPool[i]; if (s.life <= 0) continue;
+          s.life -= dt; if (s.life <= 0) { s.mesh.visible = false; continue; }
+          if (s.life < 2.0) s.mesh.material.opacity *= Math.exp(-1.5 * dt);
+        }
+
+        // Update rain / snow particles centered around player
+        if (weatherPoints.visible) {
+          const arr = weatherGeo.attributes.position.array;
+          const fallSpd = weatherIdx === 1 ? 26 : 5.2;
+          const driftSpd = weatherIdx === 1 ? 1.5 : 2.6;
+          for (let i = 0; i < WEATHER_COUNT; i++) {
+            const idx = i * 3;
+            arr[idx + 1] -= fallSpd * dt;
+            arr[idx] += driftSpd * dt;
+            if (arr[idx + 1] < 0) arr[idx + 1] = 32 + Math.random() * 4;
+            if (arr[idx] - vehicle.x > 45) arr[idx] -= 90;
+            if (arr[idx] - vehicle.x < -45) arr[idx] += 90;
+            if (arr[idx + 2] - vehicle.z > 45) arr[idx + 2] -= 90;
+            if (arr[idx + 2] - vehicle.z < -45) arr[idx + 2] += 90;
+          }
+          weatherGeo.attributes.position.needsUpdate = true;
+        }
+
+        vehicle.camShake = Math.max(0, vehicle.camShake - dt * 2.1);
+
+        // Interactive grass sway
         for (let i = 0; i < grassData.length; i++) {
           const gd = grassData[i];
-          const dx = gd.x - vehicle.x, dz = gd.z - vehicle.z;
-          const dist = Math.hypot(dx, dz);
+          const dx = gd.x - vehicle.x, dz = gd.z - vehicle.z, dist = Math.hypot(dx, dz);
           let tx = Math.sin(elapsed * 2.2 + gd.x * 0.2) * 0.08;
           let tz = Math.cos(elapsed * 1.8 + gd.z * 0.2) * 0.06;
-          if (dist < 3.4 && !vehicle.onBridge) {
-            const p = (1 - dist / 3.4) * 0.85;
-            tx += (dx / (dist + 0.1)) * p;
-            tz += (dz / (dist + 0.1)) * p;
+          if (dist < 3.6 && !vehicle.onBridge) {
+            const p = (1 - dist / 3.6) * (0.85 + Math.min(0.45, Math.abs(vFwd) * 0.02));
+            tx += (dx / (dist + 0.1)) * p; tz += (dz / (dist + 0.1)) * p;
           }
           gd.bendX += (tx - gd.bendX) * Math.min(1, dt * 8);
           gd.bendZ += (tz - gd.bendZ) * Math.min(1, dt * 8);
@@ -1791,7 +2982,7 @@
         }
         grassMesh.instanceMatrix.needsUpdate = true;
 
-        // Interactive Pads (Pulse, Billboard & Auto-Open)
+        // Interactive pads pulse, billboard & auto-open
         let nearest = null;
         for (let i = 0; i < interactivePads.length; i++) {
           const pad = interactivePads[i];
@@ -1801,9 +2992,7 @@
           pad.beacon.rotation.y += dt * 2.0;
           pad.beacon.position.y = pad.baseY + 1.5 + Math.sin(elapsed * 3.2 + i) * 0.18;
           pad.labelMesh.lookAt(camera.position);
-          if (Math.hypot(vehicle.x - pad.x, vehicle.z - pad.z) < pad.radius + 1.25 && !vehicle.onBridge) {
-            nearest = pad;
-          }
+          if (Math.hypot(vehicle.x - pad.x, vehicle.z - pad.z) < pad.radius + 1.25 && !vehicle.onBridge) nearest = pad;
         }
         activePad = nearest;
         if (lastAutoPad && (Math.hypot(vehicle.x - lastAutoPad.x, vehicle.z - lastAutoPad.z) > lastAutoPad.radius + 2.0 || vehicle.onBridge)) {
@@ -1811,8 +3000,7 @@
         }
         if (activePad && gameStarted && !isModalOpen && activePad !== lastAutoPad) {
           if (Math.hypot(vehicle.x - activePad.x, vehicle.z - activePad.z) < activePad.radius + 0.55) {
-            lastAutoPad = activePad;
-            activePad.onActivate();
+            lastAutoPad = activePad; activePad.onActivate();
           }
         }
         const promptEl = document.getElementById('zone-prompt');
@@ -1823,60 +3011,114 @@
           promptEl.classList.add('hidden');
         }
 
-        // Spin trophy & animate ocean water
         if (trophyGroup) trophyGroup.rotation.y += dt * 0.9;
         waterTex.offset.y -= dt * 0.22;
 
         // HUD updates
-        const kmh = Math.round(Math.abs(vehicle.speed) * 6.4);
+        const kmh = Math.round(Math.abs(vFwd) * 6.4);
         document.getElementById('speed-val').textContent = String(kmh);
+        document.getElementById('gear-badge').textContent = vehicle.inWater ? 'W' : (kmh < 1 ? 'N' : (vehicle.gear < 0 ? 'R' : String(vehicle.gear)));
+        document.getElementById('rpm-bar').style.width = Math.round(Math.min(100, Math.max(12, vehicle.rpm * 100))) + '%';
+        document.getElementById('drift-badge').style.opacity = (!vehicle.inWater && vehicle.driftIntensity > 0.28) ? '1' : '0';
         document.getElementById('nos-pct').textContent = Math.round(vehicle.nos) + '%';
         document.getElementById('nos-bar').style.width = vehicle.nos + '%';
         document.getElementById('mode-badge').textContent = vehicle.inWater ? 'KAPAL' : (wantNos ? 'NOS!' : 'VEYRON');
-        sound.updateEngine(Math.min(1, Math.abs(vehicle.speed) / 30), wantNos);
+        const zoneText = getZoneLabel(vehicle.x, vehicle.z);
+        if (hudZoneLabelEl && zoneText !== lastZoneText) {
+          lastZoneText = zoneText;
+          hudZoneLabelEl.textContent = zoneText;
+        }
+        sound.updateEngine(vehicle.rpm, Math.min(1.25, Math.abs(vFwd) / 34), wantNos, vehicle.inWater, vehicle.driftIntensity);
       }
 
-      function updateCamera(dt) {
-        let tx, ty, tz;
-        if (camMode === 1) {
-          tx = vehicle.x + Math.sin(vehicle.heading + 0.65) * 8.5;
+      function updateCamera(dt, elapsed) {
+        const speedMag = Math.hypot(vehicle.vx, vehicle.vz);
+        const speedRatio = Math.min(1, speedMag / 48);
+        let tx, ty, tz, targetFov = 56;
+        if (!gameStarted) {
+          // Scenic slow orbit around the gleaming Bugatti Veyron on Start Plaza
+          const ang = Math.PI + 0.55 + Math.sin(elapsed * 0.28) * 0.45;
+          tx = vehicle.x + Math.sin(ang) * 9.8;
           ty = vehicle.y + 3.6;
-          tz = vehicle.z + Math.cos(vehicle.heading + 0.65) * 8.5;
+          tz = vehicle.z + Math.cos(ang) * 9.8;
+          targetFov = 52;
+        } else if (camMode === 1) {
+          tx = vehicle.x + Math.sin(vehicle.heading + 0.62) * 6.4;
+          ty = vehicle.y + 2.45;
+          tz = vehicle.z + Math.cos(vehicle.heading + 0.62) * 6.4;
+          targetFov = 50;
         } else if (camMode === 2) {
           tx = vehicle.x; ty = vehicle.y + 28; tz = vehicle.z + 18;
+          targetFov = 56;
         } else {
-          tx = vehicle.x - Math.sin(vehicle.heading) * 13.5;
-          ty = vehicle.y + 6.4;
-          tz = vehicle.z - Math.cos(vehicle.heading) * 13.5;
+          const followDist = 12.6 + speedRatio * 2.8;
+          const velAngle = speedMag > 4 ? Math.atan2(vehicle.vx, vehicle.vz) : vehicle.heading;
+          let diff = velAngle - vehicle.heading;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const camAngle = vehicle.heading + diff * (vehicle.speed >= -0.5 ? 0.35 : 0);
+          tx = vehicle.x - Math.sin(camAngle) * followDist;
+          ty = vehicle.y + 6.0 + (vehicle.onBridge ? 0.9 : 0);
+          tz = vehicle.z - Math.cos(camAngle) * followDist;
+          targetFov = 56 + speedRatio * 14 + (vehicle.camShake > 0.05 ? 2 : 0);
         }
-        const s = Math.min(1, dt * 6.5);
-        camera.position.x += (tx - camera.position.x) * s;
-        camera.position.y += (ty - camera.position.y) * s;
+
+        const shakeX = (Math.random() - 0.5) * vehicle.camShake;
+        const shakeY = (Math.random() - 0.5) * vehicle.camShake * 0.7;
+        const s = Math.min(1, dt * (camMode === 0 ? 7.2 : 6.5));
+        camera.position.x += (tx + shakeX - camera.position.x) * s;
+        camera.position.y += (ty + shakeY - camera.position.y) * s;
         camera.position.z += (tz - camera.position.z) * s;
-        camera.lookAt(vehicle.x, vehicle.y + 1.2, vehicle.z);
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6.0);
+        camera.updateProjectionMatrix();
+
+        const lookAhead = (gameStarted && camMode === 0) ? Math.min(3.5, speedRatio * 3.5) : 0;
+        camera.lookAt(
+          vehicle.x + Math.sin(vehicle.heading) * lookAhead,
+          vehicle.y + 1.25,
+          vehicle.z + Math.cos(vehicle.heading) * lookAhead
+        );
         sunLight.position.set(vehicle.x + 42, 70, vehicle.z + 32);
         sunLight.target.position.set(vehicle.x, 0, vehicle.z);
       }
 
+      function handleResize() {
+        const sz = getViewSize();
+        camera.aspect = sz.w / sz.h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(sz.w, sz.h);
+      }
+      window.addEventListener('resize', handleResize);
+      window.addEventListener('load', () => { renderAvatarCanvases(); handleResize(); });
+      if (typeof ResizeObserver !== 'undefined' && container) {
+        new ResizeObserver(handleResize).observe(container);
+      }
+      setTimeout(handleResize, 100);
+
       const clock = new THREE.Clock();
       let elapsed = 0;
+      let animStopped = false;
       function animate() {
+        if (animStopped) return;
         requestAnimationFrame(animate);
-        const dt = Math.min(clock.getDelta(), 0.05);
-        elapsed += dt;
-        updatePhysics(dt, elapsed);
-        updateCamera(dt);
-        drawMiniMap();
-        renderer.render(scene, camera);
+        try {
+          const dt = Math.min(clock.getDelta(), 0.05);
+          elapsed += dt;
+          updatePhysics(dt, elapsed);
+          updateCamera(dt, elapsed);
+          drawMiniMap();
+          renderer.render(scene, camera);
+        } catch (err) {
+          animStopped = true;
+          showFatalError(err && err.stack ? err.message : String(err));
+        }
       }
 
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      });
-
-      renderAvatarCanvases();
+      // First immediate frame render + start loop
+      updatePhysics(0.016, 0);
+      updateCamera(1, 0);
+      drawMiniMap();
+      renderer.render(scene, camera);
       animate();
     })();
   </script>
